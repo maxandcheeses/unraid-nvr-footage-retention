@@ -1,0 +1,995 @@
+#!/bin/bash
+# nvr-footage-retention - keep a folder of camera recordings (an NVR's backups over SMB, say) within limits by
+# deleting the oldest recordings first: a size limit for the folder, a minimum of free space on its disk,
+# and a maximum age. Whichever limit is reached first starts a purge.
+#
+#   nvr-footage-retention list               all jobs with their folder, schedule and last result
+#   nvr-footage-retention status <job>       one job in detail, with the folder's footage statistics
+#   nvr-footage-retention check <job>        validate a job's settings (exit 1 and print the problem if invalid)
+#   nvr-footage-retention run <job>          check the limits now and delete what they call for (what the schedule runs)
+#   nvr-footage-retention preview <job> [--all]
+#                                        show what a run would delete now; deletes nothing. Lists the first
+#                                        SHOW_FILES files; --all lists every one
+#   nvr-footage-retention scan <job>         list the folder again (the file list the page's Browse uses) and update
+#                                        the footage statistics; deletes nothing
+#   nvr-footage-retention delete <job> --from-file FILE
+#                                        delete the files and folders listed in FILE (NUL-separated paths relative to
+#                                        the job's folder), as chosen in Browse; then scan again
+#   nvr-footage-retention keep <job> [list | add|remove --from-file FILE]
+#                                        list the files and folders kept from purges, or keep (add) or stop keeping
+#                                        (remove) those listed in FILE (NUL-separated paths relative to the folder)
+#   nvr-footage-retention apply-schedule     rewrite the cron file from all jobs and reload cron
+#   nvr-footage-retention notify-test error|warning|recovery|purge
+#                                        send a test notification the way that kind is delivered
+#   nvr-footage-retention test-format <folder> <format>
+#                                        which recording times a time format reads from a folder's files
+#
+# Jobs are set up under Settings -> User Utilities -> NVR Footage Retention, one file per job:
+#   /boot/config/plugins/nvr-footage-retention/jobs/<job>.cfg
+# and settings for all jobs (the log level) in /boot/config/plugins/nvr-footage-retention/nvr-footage-retention.cfg
+set -euo pipefail
+
+PLUGIN=nvr-footage-retention
+CFG_DIR=${FOOTAGE_RETENTION_CFG_DIR:-/boot/config/plugins/$PLUGIN}
+JOB_DIR=$CFG_DIR/jobs
+STATE_DIR=$CFG_DIR/state
+KEEP_DIR=$CFG_DIR/keep          # <job>.list: files and folders kept from every purge, one path (relative to DIR) a line
+CRON_FILE=$CFG_DIR/$PLUGIN.cron
+GLOBAL_CFG=$CFG_DIR/$PLUGIN.cfg   # settings for all jobs
+FORMATS_FILE=$CFG_DIR/time-formats.list   # the user's own recording time formats (format_pattern)
+SELF=/usr/local/emhttp/plugins/$PLUGIN/scripts/$PLUGIN
+RUN_DIR=/var/run/$PLUGIN
+LOG_FILE=/var/log/$PLUGIN.log   # shown (and cleared) on the Settings page; entries also go to syslog
+LOG_MAX_LINES=2000
+SHOW_FILES=50                   # preview lists this many files (all with --all)
+MIN_FILE_AGE=900                # seconds: a file modified more recently than this is never deleted (still being written)
+STUCK_MINUTES=120              # a check still running after this long is reported (once) as stuck
+EMPTY_DIR_MINUTES=60            # empty folders are removed once untouched this long (the NVR may have just made one)
+VAR_INI=${FOOTAGE_RETENTION_VAR_INI:-/var/local/emhttp/var.ini}   # Unraid's array state (mdState)
+GB=${FOOTAGE_RETENTION_GB_BYTES:-1000000000}   # limits are in decimal GB, as Unraid shows sizes (tests shrink it)
+
+# Every setting a config file may hold. Only these names are read; the files are parsed, never sourced.
+JOB_KEYS="ENABLED DISK FOLDER SIZE_LIMIT_GB FREE_MIN FREE_UNIT MAX_AGE_DAYS KEEP_DAYS HEADROOM_PCT AGE_FROM TIME_FORMAT UNREAD_NOTIFY MATCH REMOVE_EMPTY SCHEDULE JOB_NOTIFY"
+STATE_KEYS="LAST_RUN LAST_RESULT LAST_SUMMARY LAST_PURGE LAST_PURGE_SUMMARY STAT_TIME STAT_BYTES STAT_FILES STAT_OLDEST STAT_NEWEST STAT_RATE STAT_UNREAD LAST_UNREAD"
+
+# Generic defaults only - nothing site-specific.
+job_defaults() {
+  ENABLED=yes DISK="" FOLDER=""
+  SIZE_LIMIT_GB=0              # purge when the folder holds more than this many GB; 0 = no size limit
+  FREE_MIN=0 FREE_UNIT=pct     # purge when the disk has less free than this (pct = % of the disk, gb = GB); 0 = off
+  MAX_AGE_DAYS=0               # delete recordings older than this many days; 0 = keep until a limit needs the space
+  KEEP_DAYS=1                  # never delete recordings from the last this many days, whatever the limits say
+  HEADROOM_PCT=5               # once a limit is reached, delete until this far (% of the limit) below it
+  AGE_FROM=name                # name: the date and time in the file name, else a date in its folders, else its
+                               # modified time | mtime: the modified time only
+  TIME_FORMAT=unifi            # with AGE_FROM=name, which recording time format names use: a built-in one
+                               # (builtin_format) or one of the user's own (time-formats.list)
+  UNREAD_NOTIFY=error          # with AGE_FROM=name, when a check finds footage whose name the format can't read
+                               # (it falls back to a folder date or the modified time): notify as error | info | none
+  MATCH=""                     # only delete files whose name matches one of these wildcards, separated by ";"; "" = all
+  REMOVE_EMPTY=yes             # remove folders left empty
+  SCHEDULE="*/15 * * * *"      # cron expression, or disabled
+  JOB_NOTIFY=error,warning     # which kinds the job sends: a list of error,warning,recovery,purge, or none
+                               # (the older errors|warnings|all values still work)
+}
+state_defaults() {
+  LAST_RUN="" LAST_RESULT="" LAST_SUMMARY="" LAST_PURGE="" LAST_PURGE_SUMMARY=""
+  STAT_TIME="" STAT_BYTES="" STAT_FILES="" STAT_OLDEST="" STAT_NEWEST="" STAT_RATE=""
+  STAT_UNREAD=""   # footage files (matching MATCH, not hidden) whose recording time the name didn't give, at the last scan
+  LAST_UNREAD=""   # the same, at the last run: the unreadable-names notice goes out when it changes from 0 (run only)
+}
+
+JOB=""
+DIR=""          # the job's folder, symlinks resolved (resolve_dir)
+
+# ---------------------------------------------------------------- logging, notifications
+
+# What goes in the log (and syslog), set for all jobs by LOG_LEVEL in the global settings:
+#   errors: errors   warnings: also warnings   purges (default): also purges, deletes from Browse, the array pausing
+#   checks   all: also every check that found nothing to do, and changes to what is kept
+LOG_LEVEL=purges
+logs() {  # level (error|warning|purge|info): whether LOG_LEVEL logs it
+  local want; case $LOG_LEVEL in errors) want=1 ;; warnings) want=2 ;; purges) want=3 ;; *) want=4 ;; esac
+  case $1 in error) [ "$want" -ge 1 ] ;; warning) [ "$want" -ge 2 ] ;; purge) [ "$want" -ge 3 ] ;; *) [ "$want" -ge 4 ] ;; esac
+}
+logq() {  # level message: syslog + the plugin's own log file (if LOG_LEVEL logs that level), no stdout
+  logs "$1" || return 0
+  shift
+  local msg="${JOB:+[$JOB] }$*"
+  logger -t "$PLUGIN" -- "$msg" 2>/dev/null || true
+  { mkdir -p "$(dirname "$LOG_FILE")"
+    printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$msg" >> "$LOG_FILE"
+    if [ "$(wc -l < "$LOG_FILE")" -gt "$LOG_MAX_LINES" ]; then
+      tail -n "$LOG_MAX_LINES" "$LOG_FILE" > "$LOG_FILE.tmp" && mv -f "$LOG_FILE.tmp" "$LOG_FILE"
+    fi; } 2>/dev/null || true
+}
+log() { local l=$1; shift; logq "$l" "$*"; echo "$*"; }   # level message: logq, and print it
+die() { echo "$*" >&2; exit 1; }
+
+notify() {  # alert|warning|cleared|normal subject description - sent if the job's JOB_NOTIFY lists that kind
+  # alert = error (the check failed, or files couldn't be deleted); warning = over a limit that only protected footage
+  # is left to meet; cleared = recovery (back within limits); normal = purge.
+  local kind want
+  case $1 in alert) kind=error ;; warning) kind=warning ;; cleared) kind=recovery ;; *) kind=purge ;; esac
+  case ${JOB_NOTIFY:-error,warning} in
+    errors) want=error ;; warnings) want=error,warning ;; all) want=error,warning,recovery,purge ;; *) want=$JOB_NOTIFY ;;
+  esac
+  [[ ,$want, == *",$kind,"* ]] || return 0
+  deliver "$@"
+}
+
+deliver() {  # alert|warning|cleared|normal subject description: send through Unraid, routed by the global settings
+  local level=$1 mask=""
+  if [ "$NOTIFY_ROUTE" = custom ]; then
+    case $level in alert) mask=$NOTIFY_ERROR ;; warning) mask=$NOTIFY_WARNING ;; cleared) mask=$NOTIFY_RECOVER ;; *) mask=$NOTIFY_INFO ;; esac
+    [ "$mask" != 0 ] || return 0
+  fi
+  [ "$level" != cleared ] || level=normal
+  local n=/usr/local/emhttp/webGui/scripts/notify
+  # Detached and capped, so a slow mail server never holds up the job or keeps its lock (9>&-).
+  if [ -x "$n" ]; then
+    setsid timeout 300 "$n" -e "NVR Footage Retention" -i "$level${mask:+ $mask}" -s "$2" -d "$3" -l /Settings/NVRFootageRetention \
+      >/dev/null 2>&1 < /dev/null 9>&- &
+  fi
+}
+
+# Jobs only run while the array is started: pools and disks are unmounted when it's stopped. Without Unraid's
+# var.ini (not Unraid, or the test container) the array counts as started.
+array_started() { [ ! -f "$VAR_INI" ] || grep -q '^mdState="STARTED"' "$VAR_INI"; }
+need_array() { array_started || die "the array isn't started"; }
+
+human() { numfmt --to=si --suffix=B --format='%.1f' "${1:-0}" 2>/dev/null || echo "${1:-0} bytes"; }
+day()   { [ -n "${1:-}" ] && date -d "@$1" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "-"; }
+
+# ---------------------------------------------------------------- config files
+
+parse_conf() {  # file "KEYS": sets the listed variables from KEY="value" lines
+  local file=$1 keys=" $2 " line k v
+  [ -f "$file" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ $line =~ ^[[:space:]]*([A-Z_]+)=(.*)$ ]] || continue
+    k=${BASH_REMATCH[1]} v=${BASH_REMATCH[2]}
+    if [[ $v =~ ^\"(.*)\"$ ]] || [[ $v =~ ^\'(.*)\'$ ]]; then v=${BASH_REMATCH[1]}; fi
+    case $keys in *" $k "*) printf -v "$k" '%s' "$v" ;; esac
+  done < "$file"
+}
+
+write_conf() {  # file "KEYS": writes the listed variables, atomically
+  local file=$1 k new
+  for k in $2; do [[ ${!k} != *[$'"\n']* ]] || { echo "invalid character in $k" >&2; return 1; }; done
+  mkdir -p "$(dirname "$file")"
+  new=$(mktemp "$file.XXXXXX")
+  for k in $2; do printf '%s="%s"\n' "$k" "${!k}"; done > "$new"
+  mv -f "$new" "$file"
+}
+
+# ---------------------------------------------------------------- validation (keep identical to include/exec.php)
+
+NAME_PART='[A-Za-z0-9][A-Za-z0-9._ ()+,@-]*'   # a share or folder name
+valid_job_name() { [[ $1 =~ ^[a-z0-9][a-z0-9_-]{0,39}$ ]]; }
+valid_disk() {    # an array disk or pool as mounted under /mnt, or user (/mnt/user)
+  [ "$1" = user ] || { [[ $1 =~ ^[A-Za-z0-9_-]+$ ]] && [[ ! $1 =~ ^(user0|disks|remotes|addons|rootshare)$ ]]; }
+}
+valid_rel()   { [[ $1 =~ ^${NAME_PART}(/${NAME_PART})*$ ]]; }   # no leading /, no . or .. parts
+valid_cron()  { [ "$1" = disabled ] || [[ $1 =~ ^[0-9*/,-]+([[:space:]]+[0-9*/,-]+){4}$ ]]; }
+MATCH_RE='^[][A-Za-z0-9._*? ()+,@-]*(;[][A-Za-z0-9._*? ()+,@-]*)*$'   # file name wildcards, ";" between
+valid_match() { [[ $1 =~ $MATCH_RE ]]; }
+NOTIFY_RE='^(none|errors|warnings|all|(error|warning|recovery|purge)(,(error|warning|recovery|purge))*)$'
+valid_notify() { [[ $1 =~ $NOTIFY_RE ]]; }
+# A recording time format: literal text and {tokens}; needs {YYYY}, {M} or {MM}, and {D} or {DD}; "" = built in.
+TIME_FORMAT_RE='^([][A-Za-z0-9 ._,:/@()+=#-]|\{(YYYY|MM|M|DD|D|hh|h|mm|ss|ap|\*)\})*$'
+valid_time_format() {
+  [ -z "$1" ] && return 0
+  [ ${#1} -le 120 ] && [[ $1 =~ $TIME_FORMAT_RE ]] && [[ $1 == *'{YYYY}'* ]] &&
+    { [[ $1 == *'{M}'* ]] || [[ $1 == *'{MM}'* ]]; } && { [[ $1 == *'{D}'* ]] || [[ $1 == *'{DD}'* ]]; }
+}
+valid_int()   { [[ $1 =~ ^[0-9]{1,7}$ ]]; }
+
+# Recording time formats a job picks (TIME_FORMAT): built in, or the user's own in $FORMATS_FILE, one
+# "name<TAB>format" a line (written by the page, read as data). auto: any of the built-in ones (scan's own rules).
+# Keep the built-in ones the same as BUILTIN_FORMATS in common.php.
+builtin_format() {  # id: prints its format ("" for auto); fails for an id that isn't built in
+  case $1 in
+    unifi)   echo '{M}-{D}-{YYYY}, {h}.{mm}.{ss}{ap}' ;;
+    iso)     echo '{YYYY}-{MM}-{DD}_{hh}-{mm}-{ss}' ;;
+    iso-t)   echo '{YYYY}-{MM}-{DD}T{hh}:{mm}:{ss}' ;;
+    compact) echo '{YYYY}{MM}{DD}_{hh}{mm}{ss}' ;;
+    auto)    echo '' ;;
+    *) return 1 ;;
+  esac
+}
+format_pattern() {  # id: prints the format a job's TIME_FORMAT names; fails if there is no such format
+  builtin_format "$1" && return 0
+  local n f
+  [ -f "$FORMATS_FILE" ] || return 1
+  while IFS=$'\t' read -r n f || [ -n "$n" ]; do
+    if [ "$n" = "$1" ] && [ -n "$f" ] && valid_time_format "$f"; then echo "$f"; return 0; fi
+  done < "$FORMATS_FILE"
+  return 1
+}
+
+job_problem() {  # prints what is wrong with the loaded job, or nothing
+  valid_disk "$DISK"           || { echo "invalid disk or pool '$DISK'"; return 0; }
+  valid_rel "$FOLDER"          || { echo "invalid folder '$FOLDER'"; return 0; }
+  [[ $ENABLED =~ ^(yes|no)$ ]] || { echo "invalid enabled value '$ENABLED'"; return 0; }
+  local k
+  for k in SIZE_LIMIT_GB FREE_MIN MAX_AGE_DAYS KEEP_DAYS HEADROOM_PCT; do
+    valid_int "${!k}" || { echo "invalid $k '${!k}'"; return 0; }
+  done
+  [[ $FREE_UNIT =~ ^(pct|gb)$ ]]  || { echo "invalid free space unit '$FREE_UNIT'"; return 0; }
+  [ "$FREE_UNIT" != pct ] || [ "$FREE_MIN" -le 90 ] || { echo "free space can be at most 90% of the disk"; return 0; }
+  [ "$HEADROOM_PCT" -le 50 ]      || { echo "headroom can be at most 50%"; return 0; }
+  [ "$SIZE_LIMIT_GB" -gt 0 ] || [ "$FREE_MIN" -gt 0 ] || [ "$MAX_AGE_DAYS" -gt 0 ] || {
+    echo "set at least one limit: a folder size, free space on the disk, or a maximum age"; return 0; }
+  [ "$MAX_AGE_DAYS" -eq 0 ] || [ "$MAX_AGE_DAYS" -gt "$KEEP_DAYS" ] || {
+    echo "the maximum age ($MAX_AGE_DAYS days) must be more than the days always kept ($KEEP_DAYS)"; return 0; }
+  [[ $AGE_FROM =~ ^(name|mtime)$ ]]       || { echo "invalid age source '$AGE_FROM'"; return 0; }
+  { valid_job_name "$TIME_FORMAT" && format_pattern "$TIME_FORMAT" >/dev/null; } || { echo "unknown time format '$TIME_FORMAT'"; return 0; }
+  [[ $UNREAD_NOTIFY =~ ^(error|info|none)$ ]] || { echo "invalid unreadable-names setting '$UNREAD_NOTIFY'"; return 0; }
+  [[ $REMOVE_EMPTY =~ ^(yes|no)$ ]]       || { echo "invalid remove-empty value '$REMOVE_EMPTY'"; return 0; }
+  valid_notify "$JOB_NOTIFY" || { echo "invalid notification setting '$JOB_NOTIFY'"; return 0; }
+  valid_cron "$SCHEDULE"                  || { echo "invalid schedule '$SCHEDULE'"; return 0; }
+  valid_match "$MATCH"                    || { echo "invalid file patterns '$MATCH'"; return 0; }
+}
+
+# ---------------------------------------------------------------- jobs
+
+job_names() {
+  local f n
+  for f in "$JOB_DIR"/*.cfg; do
+    [ -f "$f" ] || continue
+    n=${f##*/}; n=${n%.cfg}
+    if valid_job_name "$n"; then echo "$n"; fi
+  done
+}
+
+# The global settings, read as data like the jobs. Notification delivery: NOTIFY_ROUTE=unraid uses Unraid's
+# Settings -> Notifications for each importance; custom sends errors, warnings, recoveries and purges to the channels
+# in NOTIFY_ERROR, NOTIFY_WARNING, NOTIFY_RECOVER and NOTIFY_INFO (Unraid's bits: 1 browser, 2 email, 4 agents such
+# (Unraid's notification agents: chat and push services); 0 = not sent). Email goes to Unraid's own recipients.
+NOTIFY_ROUTE=unraid NOTIFY_ERROR=7 NOTIFY_WARNING=7 NOTIFY_RECOVER=7 NOTIFY_INFO=1
+GLOBAL_KEYS="LOG_LEVEL NOTIFY_ROUTE NOTIFY_ERROR NOTIFY_WARNING NOTIFY_RECOVER NOTIFY_INFO"
+parse_conf "$GLOBAL_CFG" "$GLOBAL_KEYS"
+[[ $LOG_LEVEL =~ ^(errors|warnings|purges|all)$ ]] || LOG_LEVEL=purges
+[[ $NOTIFY_ROUTE =~ ^(unraid|custom)$ ]] || NOTIFY_ROUTE=unraid
+[[ $NOTIFY_ERROR =~ ^[0-7]$ ]] || NOTIFY_ERROR=7
+[[ $NOTIFY_WARNING =~ ^[0-7]$ ]] || NOTIFY_WARNING=7
+[[ $NOTIFY_RECOVER =~ ^[0-7]$ ]] || NOTIFY_RECOVER=7
+[[ $NOTIFY_INFO =~ ^[0-7]$ ]] || NOTIFY_INFO=1
+
+load_job() {  # job: loads its settings (fails if it doesn't exist or the name is invalid)
+  valid_job_name "$1" || { echo "invalid job name '$1'" >&2; return 1; }
+  [ -f "$JOB_DIR/$1.cfg" ] || { echo "no job '$1'" >&2; return 1; }
+  JOB=$1
+  job_defaults
+  parse_conf "$JOB_DIR/$1.cfg" "$JOB_KEYS"
+}
+
+load_state() { state_defaults; parse_conf "$STATE_DIR/$JOB.state" "$STATE_KEYS"; }
+save_state() { write_conf "$STATE_DIR/$JOB.state" "$STATE_KEYS"; }
+
+# Kept items: files and folders chosen in Browse that no purge deletes (a folder: everything in it, now and later).
+# Stored one path a line, relative to the resolved DIR, as scan lists them; read as data. Keys carry a leading /
+# so no path can be taken for an array's @ or * subscript.
+declare -A KEPT=()
+load_keep() {
+  KEPT=()
+  local l f=$KEEP_DIR/$JOB.list
+  [ -f "$f" ] || return 0
+  while IFS= read -r l || [ -n "$l" ]; do
+    if valid_item "$l"; then KEPT["/$l"]=1; fi
+  done < "$f"
+}
+save_keep() {
+  local f=$KEEP_DIR/$JOB.list new k
+  if [ ${#KEPT[@]} -eq 0 ]; then rm -f "$f"; return 0; fi
+  mkdir -p "$KEEP_DIR"
+  new=$(mktemp "$f.XXXXXX")
+  for k in "${!KEPT[@]}"; do printf '%s\n' "${k#/}"; done | LC_ALL=C sort > "$new"
+  mv -f "$new" "$f"
+}
+is_kept() {     # path: kept itself, or inside a kept folder
+  local p=$1
+  while :; do
+    [ -z "${KEPT["/$p"]+x}" ] || return 0
+    [[ $p == */* ]] || return 1
+    p=${p%/*}
+  done
+}
+holds_kept() {  # folder path: something inside it is kept
+  local k
+  for k in "${!KEPT[@]}"; do [[ $k != "/$1"/* ]] || return 0; done
+  return 1
+}
+protected_text() {  # what a purge may not touch, for messages
+  if [ ${#KEPT[@]} -gt 0 ]; then echo "from the last $KEEP_DAYS day(s), still being written, or kept"
+  else echo "from the last $KEEP_DAYS day(s) or still being written"; fi
+}
+
+# The folder must exist on a mounted disk. Symlinks are resolved (Unraid makes an exclusive share's
+# /mnt/user/<share> a link to the pool), and the result must still be a folder at least one level below a
+# disk under /mnt, so a mistyped setting can never point the purge at a disk's top or outside /mnt.
+resolve_dir() {
+  local path="/mnt/$DISK/$FOLDER" real dev
+  dev=/mnt/$DISK
+  mountpoint -q "$dev" 2>/dev/null || grep -q " $dev " /proc/mounts 2>/dev/null || {
+    echo "$dev is not mounted"; return 0; }
+  [ -d "$path" ] || { echo "folder $path does not exist"; return 0; }
+  real=$(realpath -e -- "$path" 2>/dev/null) || { echo "can't resolve $path"; return 0; }
+  [[ $real =~ ^/mnt/[^/]+/.+ ]] || { echo "$path resolves to $real, which is not a folder on a disk under /mnt"; return 0; }
+  [[ ! $real =~ ^/mnt/(user0|disks|remotes|addons|rootshare)/ ]] || { echo "$path resolves to $real, which is not allowed"; return 0; }
+  DIR=$real
+}
+
+# ---------------------------------------------------------------- scanning
+
+# Writes $RUN_DIR/<job>.scan: one NUL-terminated record per file, oldest first:
+#   key <TAB> mtime <TAB> bytes on disk <TAB> deletable (1|0) <TAB> path relative to DIR
+# key is when the recording was made, in seconds: with AGE_FROM=name the date and time in the file name
+# in the job's TIME_FORMAT, read from the name, or from the path when the format holds a / (with auto: M-D-YYYY,
+# h.mm.ssam as UniFi Protect writes it, or YYYY-MM-DD_HH-MM-SS / YYYYMMDD_HHMMSS and the like), else a YYYY-MM-DD date
+# in the file name or one of its folders (midnight), else the modified time. TIME_FORMAT tokens: {YYYY} year,
+# {MM}/{M} month, {DD}/{D} day (two digits / one or two), {hh}/{h} hour, {mm} minutes, {ss} seconds, {ap} am or
+# pm, {*} any text within one name; anything else is matched as written. A key more than a
+# day in the future is taken as a misread and replaced by the modified time. deletable is 0 for files that
+# don't match MATCH: they count towards the folder's size but are never deleted.
+# scan [out file] [format] [tag]: test-format writes elsewhere, with a format of its own ("" = auto), and with tag=1
+# a sixth field saying where each key came from: f (the format), d (a date in the folders) or m (modified time).
+scan() {
+  local out=${1:-$RUN_DIR/$JOB.scan} pats=() p name_test=() fpat="" tag=${3:-}
+  if [ $# -ge 2 ]; then fpat=$2
+  elif [ "$AGE_FROM" = name ]; then fpat=$(format_pattern "$TIME_FORMAT") || fpat=""; fi
+  if [ -n "$MATCH" ]; then
+    IFS=';' read -r -a pats <<<"$MATCH"
+    for p in "${pats[@]}"; do
+      p=${p#"${p%%[![:space:]]*}"}; p=${p%"${p##*[![:space:]]}"}
+      [ -n "$p" ] || continue
+      [ ${#name_test[@]} -eq 0 ] || name_test+=(-o)
+      name_test+=(-name "$p")
+    done
+  fi
+  [ ${#name_test[@]} -gt 0 ] || name_test=(-name '*')
+  local unread=""; [ -n "$tag" ] || unread=$out.unread   # the unreadable-names count (not for test-format)
+  # find exits non-zero when a file vanishes mid-listing (the NVR replacing a clip) or a folder can't be read:
+  # what it could list is still a valid, if partial, scan.
+  { find "$DIR" -mount -type f \( \( "${name_test[@]}" \) -printf '1\t%T@\t%b\t%P\0' -o -printf '0\t%T@\t%b\t%P\0' \) 2>/dev/null || true; } |
+  gawk -v mode="$AGE_FROM" -v fmt="$fpat" -v tag="$tag" -v unread="$unread" -v now="$(date +%s)" '
+    function ok(y, mo, d, h, mi, s) { return mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && h <= 23 && mi <= 59 && s <= 59 }
+    function num(t) { return (t in grp) ? fa[grp[t]] + 0 : -1 }
+    BEGIN {
+      RS = "\0"; ORS = "\0"
+      # TIME_FORMAT into a regular expression; grp: token -> its group in the match.
+      if (fmt != "") {
+        part["YYYY"] = "19[0-9][0-9]|20[0-9][0-9]"; part["MM"] = "[01][0-9]"; part["M"] = "[0-9][0-9]?"
+        part["DD"] = "[0-3][0-9]"; part["D"] = "[0-9][0-9]?"; part["hh"] = "[0-2][0-9]"; part["h"] = "[0-9][0-9]?"
+        part["mm"] = "[0-5][0-9]"; part["ss"] = "[0-5][0-9]"; part["ap"] = "[AaPp][Mm]"
+        fre = "(^|[^0-9])"; g = 1; s = fmt
+        while (s != "") {
+          if (match(s, /^\{[^}]*\}/)) {
+            tk = substr(s, 2, RLENGTH - 2); s = substr(s, RLENGTH + 1)
+            if (tk == "*") fre = fre "[^/]*"
+            else if (tk in part) { grp[tk] = ++g; fre = fre "(" part[tk] ")" }
+          } else {
+            c = substr(s, 1, 1); s = substr(s, 2)
+            fre = fre (c ~ /[A-Za-z0-9 _,:\/@=#-]/ ? c : "[" c "]")
+          }
+        }
+        inpath = index(fmt, "/") > 0
+      }
+    }
+    {
+      m = substr($0, 1, 1); rest = substr($0, 3)
+      t = index(rest, "\t"); mt = int(substr(rest, 1, t - 1)); rest = substr(rest, t + 1)
+      t = index(rest, "\t"); b = substr(rest, 1, t - 1) * 512; p = substr(rest, t + 1)
+      key = -1
+      if (mode == "name" && fmt != "") {
+        n = p; sub(/.*\//, "", n)
+        if (match(inpath ? p : n, fre, fa)) {
+          h = num("hh"); if (h < 0) h = num("h"); if (h < 0) h = 0
+          mi = num("mm"); if (mi < 0) mi = 0; se = num("ss"); if (se < 0) se = 0
+          mo = num("MM"); if (mo < 0) mo = num("M"); dd = num("DD"); if (dd < 0) dd = num("D")
+          if ("ap" in grp) { ap = tolower(fa[grp["ap"]]); if (ap == "pm" && h < 12) h += 12; if (ap == "am" && h == 12) h = 0 }
+          if (ok(num("YYYY"), mo, dd, h, mi, se)) key = mktime(num("YYYY") " " mo " " dd " " h " " mi " " se)
+        }
+      } else if (mode == "name") {
+        n = p; sub(/.*\//, "", n)
+        if (match(n, /(^|[^0-9])([0-9]{1,2})-([0-9]{1,2})-((19|20)[0-9][0-9]),? +([0-9]{1,2})[.:]([0-9][0-9])[.:]([0-9][0-9]) *([AaPp][Mm])?/, a)) {
+          h = a[6] + 0
+          if (a[9] != "") { ap = tolower(a[9]); if (ap == "pm" && h < 12) h += 12; if (ap == "am" && h == 12) h = 0 }
+          if (ok(a[4], a[2] + 0, a[3] + 0, h, a[7] + 0, a[8] + 0)) key = mktime(a[4] " " a[2] " " a[3] " " h " " a[7] " " a[8])
+        } else if (match(n, /((19|20)[0-9][0-9])-?([01][0-9])-?([0-3][0-9])[T_ ]([0-2][0-9])[.:-]?([0-5][0-9])[.:-]?([0-5][0-9])/, a)) {
+          if (ok(a[1], a[3] + 0, a[4] + 0, a[5] + 0, a[6] + 0, a[7] + 0)) key = mktime(a[1] " " a[3] " " a[4] " " a[5] " " a[6] " " a[7])
+        }
+      }
+      src = key >= 0 ? "f" : ""
+      if (mode == "name") {
+        if (key < 0 && match(p, /(^|[^0-9])((19|20)[0-9][0-9])-([01][0-9])-([0-3][0-9])([^0-9]|$)/, a)) {
+          if (ok(a[2], a[4] + 0, a[5] + 0, 0, 0, 0)) { key = mktime(a[2] " " a[4] " " a[5] " 0 0 0"); src = "d" }
+        }
+        if (key > now + 86400) key = -1
+      }
+      if (key < 0) { key = mt; src = "m" }
+      # Footage (matching MATCH, not hidden) whose name gave no time: counted for the unreadable-names notice.
+      if (mode == "name" && src != "f" && m == 1 && p !~ /(^|\/)\./) { nu++; if (nu <= 5) { e = p; gsub(/\n/, "?", e); ue[nu] = e } }
+      print key "\t" mt "\t" b "\t" m "\t" p (tag ? "\t" src : "")
+    }
+    END { if (unread != "") { printf "%d\n", nu > unread; for (i = 1; i <= nu && i <= 5; i++) printf "%s\n", ue[i] > unread; close(unread) } }' | LC_ALL=C sort -z -t "$(printf '\t')" -k1,1n -k2,2n > "$out.tmp"
+  mv -f "$out.tmp" "$out"
+}
+
+# Footage statistics from the scan, into the STAT_* variables: total bytes and files (everything in the folder),
+# and of the footage (files matching MATCH) the oldest and newest recording and the average bytes recorded per
+# day over the last 7 days (or the time covered, if shorter).
+compute_stats() {
+  local now; now=$(date +%s)
+  read -r STAT_BYTES STAT_FILES STAT_OLDEST STAT_NEWEST STAT_RATE < <(
+    gawk -v now="$now" 'BEGIN { RS = "\0"; FS = "\t"; old = ""; new = "" }
+      { tot += $3; n++
+        if ($4 != 1) next                         # not footage (does not match the file patterns)
+        if (old == "" || $1 < old) old = $1; if (new == "" || $1 > new) new = $1
+        if ($1 >= now - 7 * 86400) wk += $3 }
+      END {
+        span = 7
+        if (old != "" && now - old < 7 * 86400) span = (now - old) / 86400
+        rate = (old != "" && span >= 0.25) ? int(wk / span) : 0
+        printf "%d %d %s %s %d\n", tot, n, (old == "" ? "-" : old), (new == "" ? "-" : new), rate }' "$RUN_DIR/$JOB.scan")
+  [ "$STAT_OLDEST" != - ] || STAT_OLDEST=""
+  [ "$STAT_NEWEST" != - ] || STAT_NEWEST=""
+  STAT_UNREAD=$(head -n 1 "$RUN_DIR/$JOB.scan.unread" 2>/dev/null || true)
+  [[ $STAT_UNREAD =~ ^[0-9]+$ ]] || STAT_UNREAD=0
+  STAT_TIME=$(date +%s)
+}
+
+# ---------------------------------------------------------------- planning
+
+# Works out what the limits call for, from the scan and the disk's free space. Sets NEED (bytes that must go),
+# REASONS (which limits were reached), AGE_CUT and KEEP_CUT (seconds), then writes the files to delete, oldest
+# first, to $RUN_DIR/<job>.plan as "key <TAB> bytes <TAB> path" records, and sets PLAN_FILES, PLAN_BYTES,
+# PLAN_NEWEST (newest recording in the plan) and SHORT (bytes still needed that only protected files could free).
+make_plan() {
+  local now size avail limit floor target
+  now=$(date +%s)
+  read -r size avail < <(df -B1 --output=size,avail -- "$DIR" | tail -n 1)
+  DISK_SIZE=$size DISK_AVAIL=$avail
+  NEED=0 REASONS=""
+  if [ "$SIZE_LIMIT_GB" -gt 0 ]; then
+    limit=$((SIZE_LIMIT_GB * GB))
+    if [ "$STAT_BYTES" -gt "$limit" ]; then
+      target=$((limit - limit * HEADROOM_PCT / 100))
+      NEED=$((STAT_BYTES - target))
+      REASONS+="folder size $(human "$STAT_BYTES") is over the $(human "$limit") limit; "
+    fi
+  fi
+  if [ "$FREE_MIN" -gt 0 ]; then
+    if [ "$FREE_UNIT" = pct ]; then floor=$((size * FREE_MIN / 100)); else floor=$((FREE_MIN * GB)); fi
+    if [ "$avail" -lt "$floor" ]; then
+      target=$((floor + floor * HEADROOM_PCT / 100))
+      [ $((target - avail)) -le "$NEED" ] || NEED=$((target - avail))
+      REASONS+="free space $(human "$avail") is below the $(human "$floor") minimum; "
+    fi
+  fi
+  AGE_CUT=0
+  if [ "$MAX_AGE_DAYS" -gt 0 ]; then AGE_CUT=$((now - MAX_AGE_DAYS * 86400)); fi
+  KEEP_CUT=$((now - KEEP_DAYS * 86400))
+  read -r PLAN_FILES PLAN_BYTES PLAN_NEWEST SHORT AGED < <(
+    gawk -v need="$NEED" -v agecut="$AGE_CUT" -v keepcut="$KEEP_CUT" -v mtcut="$((now - MIN_FILE_AGE))" \
+         -v plan="$RUN_DIR/$JOB.plan.tmp" -v keepfile="$KEEP_DIR/$JOB.list" '
+      function kept(q,   i) {                         # q or one of its folders is kept
+        while (1) {
+          if (q in keep) return 1
+          i = match(q, /\/[^\/]*$/); if (!i) return 0
+          q = substr(q, 1, i - 1)
+        }
+      }
+      BEGIN {
+        RS = "\n"; while ((getline l < keepfile) > 0) if (l != "") { keep[l] = 1; nk++ }
+        close(keepfile)
+        RS = "\0"; FS = "\t"; printf "" > plan
+      }
+      {
+        if (freed >= need && $1 >= agecut) exit       # sorted by key: nothing later is due
+        if ($4 != 1) next                             # does not match the file patterns
+        if ($1 >= keepcut || $2 >= mtcut) next       # recorded in the last KEEP_DAYS, or still being written
+        p = $0; for (i = 1; i <= 4; i++) p = substr(p, index(p, "\t") + 1)
+        if (nk && kept(p)) next                       # kept from purges (chosen in Browse)
+        printf "%s\t%s\t%s%c", $1, $3, p, 0 > plan
+        files++; freed += $3; if ($1 > newest) newest = $1; if ($1 < agecut) aged++
+      }
+      END { short = need - freed; if (short < 0) short = 0
+            printf "%d %d %d %d %d\n", files, freed, newest, short, aged }' "$RUN_DIR/$JOB.scan")
+  mv -f "$RUN_DIR/$JOB.plan.tmp" "$RUN_DIR/$JOB.plan"
+  if [ "$AGED" -gt 0 ]; then REASONS+="$AGED file(s) older than $MAX_AGE_DAYS days; "; fi
+  REASONS=${REASONS%; }
+}
+
+plan_text() {  # one line describing the plan
+  if [ "$PLAN_FILES" -eq 0 ]; then
+    if [ "$NEED" -eq 0 ]; then echo "within limits, nothing to delete"
+    else echo "nothing can be deleted: everything left is $(protected_text)"; fi
+  else
+    echo "$PLAN_FILES file(s), $(human "$PLAN_BYTES"), recorded up to $(day "$PLAN_NEWEST")"
+  fi
+}
+
+# Common start of run and preview: settings valid, folder there, scanned, planned. On failure returns 1 with
+# the reason in PREP_ERR.
+prepare() {
+  PREP_ERR=$(job_problem); [ -z "$PREP_ERR" ] || { PREP_ERR="settings: $PREP_ERR"; return 1; }
+  PREP_ERR=$(resolve_dir); [ -z "$PREP_ERR" ] || return 1
+  resolve_dir
+  load_keep
+  mkdir -p "$RUN_DIR"
+  rm -f "$RUN_DIR/$JOB.scan"
+  scan
+  [ -f "$RUN_DIR/$JOB.scan" ] || { PREP_ERR="could not read $DIR"; return 1; }
+  compute_stats
+  make_plan
+  [ -n "${DISK_SIZE:-}" ] || { PREP_ERR="could not read the free space of $DIR"; return 1; }
+}
+
+usage_text() {
+  local s; s="folder $(human "$STAT_BYTES") in $STAT_FILES file(s)"
+  [ "$SIZE_LIMIT_GB" -eq 0 ] || s+=" of $(human $((SIZE_LIMIT_GB * GB)))"
+  s+=", disk $(human "$DISK_AVAIL") free of $(human "$DISK_SIZE")"
+  echo "$s"
+}
+
+# ---------------------------------------------------------------- commands
+
+# A check that dies part-way (a command failing unexpectedly, or killed) must not go unnoticed: the EXIT trap
+# records it as failed, logs it and alerts. A check killed outright (SIGKILL) can't run the trap: its marker
+# ($JOB.running, holding its start time) is left behind and the next check reports it. A check still holding the
+# lock after STUCK_MINUTES is reported as stuck, once.
+RUN_DONE="" RUN_PREV="" CRASH_AT=""
+on_run_exit() {
+  local rc=$? why
+  rm -f "$RUN_DIR/$JOB.running"
+  if [ -n "$RUN_DONE" ] || [ "$rc" -eq 0 ]; then return 0; fi
+  case $rc in 129) why="it was stopped (hangup)" ;; 130) why="it was interrupted" ;; 143) why="it was stopped (SIGTERM)" ;;
+              *) why="exit $rc${CRASH_AT:+ at $CRASH_AT}" ;; esac
+  LAST_RESULT=failed LAST_SUMMARY="the check stopped unexpectedly: $why"
+  save_state 2>/dev/null || true
+  logq error "error: $LAST_SUMMARY"
+  [ "$RUN_PREV" = failed ] || notify alert "NVR Footage Retention: $JOB failed" "$LAST_SUMMARY"
+}
+
+cmd_run() {
+  load_job "$1" || exit 1
+  # A stopped array is not an error: skip quietly (logged once, until the array is started again).
+  if ! array_started; then
+    mkdir -p "$RUN_DIR"
+    [ -e "$RUN_DIR/array-stopped" ] || { logq purge "checks paused: the array isn't started"; : > "$RUN_DIR/array-stopped"; }
+    echo "skipped: the array isn't started"; exit 0
+  fi
+  rm -f "$RUN_DIR/array-stopped"
+  mkdir -p "$RUN_DIR"
+  exec 9>"$RUN_DIR/$JOB.lock"
+  if ! flock -n 9; then
+    local started; started=$(cat "$RUN_DIR/$JOB.running" 2>/dev/null || true)
+    if [[ $started =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - started )) -ge $((STUCK_MINUTES * 60)) ] && [ ! -e "$RUN_DIR/$JOB.stuck" ]; then
+      : > "$RUN_DIR/$JOB.stuck"
+      logq error "error: the check started $(day "$started") is still running; it may be stuck"
+      notify alert "NVR Footage Retention: $JOB's check is stuck" "The check started $(day "$started") is still running. Later checks are skipped until it ends."
+    else
+      logq info "skipped: the previous check is still running"
+    fi
+    die "$JOB is already running"
+  fi
+  rm -f "$RUN_DIR/$JOB.stuck"
+  load_state
+  local prev=$LAST_RESULT prev_unread=${LAST_UNREAD:-0}
+  # We hold the lock, so a marker left behind belongs to a check that was killed before it could clean up.
+  local was; was=$(cat "$RUN_DIR/$JOB.running" 2>/dev/null || true)
+  [ -z "$was" ] || logq error "error: the previous check (started $(day "$was")) was killed before it finished"
+  date +%s > "$RUN_DIR/$JOB.running"
+  RUN_PREV=$prev
+  set -E
+  trap 'CRASH_AT="line $LINENO: $BASH_COMMAND"' ERR
+  trap on_run_exit EXIT
+  trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+  LAST_RUN=$(date +%s)
+  if ! prepare; then
+    LAST_RESULT=failed LAST_SUMMARY=$PREP_ERR
+    save_state
+    log error "error: $PREP_ERR"
+    # Alert once when it starts failing, not on every check while it stays broken.
+    [ "$prev" = failed ] || notify alert "NVR Footage Retention: $JOB failed" "$PREP_ERR"
+    RUN_DONE=1
+    exit 1
+  fi
+  usage_text
+  [ -z "$REASONS" ] || echo "limits reached: $REASONS"
+
+  local deleted=0 freed=0 failed=0 bytes path
+  if [ "$PLAN_FILES" -gt 0 ]; then
+    echo "deleting $(plan_text)"
+    while IFS=$'\t' read -r -d '' _ bytes path; do
+      if rm -f -- "$DIR/$path" 2>/dev/null && [ ! -e "$DIR/$path" ]; then
+        deleted=$((deleted + 1)); freed=$((freed + bytes))
+      else
+        failed=$((failed + 1))
+      fi
+    done < "$RUN_DIR/$JOB.plan"
+  fi
+  if [ "$REMOVE_EMPTY" = yes ]; then
+    if [ ${#KEPT[@]} -eq 0 ]; then
+      find "$DIR" -mount -mindepth 1 -depth -type d -empty -mmin +"$EMPTY_DIR_MINUTES" -delete 2>/dev/null || true
+    else
+      # A kept folder stays even when empty. Deepest first, so a folder emptied here can go too (rmdir only removes
+      # empty ones; a folder holding something kept is never empty).
+      local d
+      while IFS= read -r -d '' d; do
+        is_kept "$d" || rmdir -- "$DIR/$d" 2>/dev/null || true
+      done < <(find "$DIR" -mount -mindepth 1 -depth -type d -empty -mmin +"$EMPTY_DIR_MINUTES" -printf '%P\0' 2>/dev/null || true)
+    fi
+  fi
+  # Stats after the purge: what was deleted no longer counts.
+  STAT_BYTES=$((STAT_BYTES - freed)); STAT_FILES=$((STAT_FILES - deleted))
+  if [ "$deleted" -gt 0 ]; then
+    STAT_OLDEST=$(gawk 'BEGIN { RS = "\0"; FS = "\t" } NR == FNR { p = $0; for (i = 1; i <= 2; i++) p = substr(p, index(p, "\t") + 1); gone[p] = 1; next }
+                        $4 == 1 { p = $0; for (i = 1; i <= 4; i++) p = substr(p, index(p, "\t") + 1); if (!(p in gone)) { print $1; exit } }' \
+                  "$RUN_DIR/$JOB.plan" "$RUN_DIR/$JOB.scan")
+    LAST_PURGE=$LAST_RUN
+    LAST_PURGE_SUMMARY="deleted $deleted file(s), $(human "$freed"), recorded up to $(day "$PLAN_NEWEST")"
+  fi
+
+  local summary
+  if [ "$deleted" -gt 0 ]; then summary="deleted $deleted file(s), $(human "$freed") ($REASONS)"
+  else summary="within limits"; [ "$NEED" -eq 0 ] || summary="nothing could be deleted"; fi
+  [ "$failed" -eq 0 ] || summary+="; $failed file(s) could not be deleted"
+  if [ "$SHORT" -gt 0 ]; then
+    summary+="; still $(human "$SHORT") over: the rest is $(protected_text)"
+  fi
+  LAST_SUMMARY=$summary
+  LAST_UNREAD=$STAT_UNREAD
+  # failed (an error): files couldn't be deleted; short (a warning): over a limit, but only protected footage is left.
+  if [ "$failed" -gt 0 ]; then LAST_RESULT=failed; elif [ "$SHORT" -gt 0 ]; then LAST_RESULT=short; else LAST_RESULT=ok; fi
+  save_state
+  rm -f "$RUN_DIR/$JOB.plan"
+  RUN_DONE=1
+
+  case $LAST_RESULT in
+    failed) log error "error: $summary" ;;
+    short)  log warning "warning: $summary" ;;
+    *) if [ "$deleted" -gt 0 ]; then log purge "$summary"; else log info "$summary"; fi ;;
+  esac
+  unread_notice "$prev_unread"
+  if [ "$LAST_RESULT" = failed ]; then
+    [ "$prev" = failed ] || notify alert "NVR Footage Retention: $JOB couldn't delete footage" "$summary"
+  elif [ "$LAST_RESULT" = short ]; then
+    [ "$prev" = short ] || notify warning "NVR Footage Retention: $JOB is over its limits" "$summary"
+  else
+    if [ "$prev" = short ] || [ "$prev" = failed ]; then notify cleared "NVR Footage Retention: $JOB is within its limits again" "$summary"
+    elif [ "$deleted" -gt 0 ]; then notify normal "NVR Footage Retention: $JOB purged old footage" "$summary"; fi
+  fi
+}
+
+# Footage whose names the time format can't read still runs (it falls back to a folder date or the modified time),
+# but says so: logged and notified as UNREAD_NOTIFY says, once when it appears (not at every check), and logged
+# when it's gone. Sent whatever JOB_NOTIFY says, as this setting is its own choice.
+unread_notice() {  # the count at the previous run
+  local prev=${1:-0} n=${STAT_UNREAD:-0} ex="" fmt
+  [ "$AGE_FROM" = name ] || return 0
+  if [ "$n" -eq 0 ]; then
+    [ "$prev" -eq 0 ] || logq info "all footage names are read by the time format again"
+    return 0
+  fi
+  [ "$prev" -eq 0 ] || return 0
+  ex=$(tail -n +2 "$RUN_DIR/$JOB.scan.unread" 2>/dev/null | head -n 3 | paste -sd ';' - | sed 's/;/; /g')
+  fmt=$(format_pattern "$TIME_FORMAT" 2>/dev/null || true)
+  local msg="$n file(s) have names the time format $TIME_FORMAT${fmt:+ ($fmt)} can't read, so their recording time is taken from a date in their folders or their modified time${ex:+, for example: $ex}"
+  case $UNREAD_NOTIFY in
+    error) logq error "error: $msg"; deliver alert "NVR Footage Retention: $JOB has names it can't read" "$msg" ;;
+    info)  logq info "$msg"; deliver normal "NVR Footage Retention: $JOB has names it can't read" "$msg" ;;
+    *)     logq info "$msg" ;;
+  esac
+}
+
+cmd_preview() {
+  load_job "$1" || exit 1
+  local all=${2:-}
+  need_array
+  mkdir -p "$RUN_DIR"
+  exec 9>"$RUN_DIR/$JOB.lock"
+  flock -n 9 || die "$JOB is already running"
+  prepare || die "$PREP_ERR"
+  save_stats   # keep the statistics up to date (the page shows them); the last run's result stays
+
+  echo "Preview - nothing is deleted"
+  echo "Folder:   $DIR"
+  echo "Usage:    $(usage_text)"
+  echo "Footage:  $(day "$STAT_OLDEST") to $(day "$STAT_NEWEST"), about $(human "$STAT_RATE") a day"
+  echo "Limits:   ${REASONS:-none reached}"
+  [ ${#KEPT[@]} -eq 0 ] || echo "Kept:     ${#KEPT[@]} file(s) or folder(s) chosen in Browse are never deleted"
+  echo "Would delete: $(plan_text)"
+  if [ "$SHORT" -gt 0 ]; then
+    echo "Still $(human "$SHORT") over afterwards: the rest is $(protected_text)."
+  fi
+  if [ "$PLAN_FILES" -gt 0 ]; then
+    echo
+    local n=0 key bytes path
+    while IFS=$'\t' read -r -d '' key bytes path; do
+      n=$((n + 1))
+      if [ "$all" != --all ] && [ "$n" -gt "$SHOW_FILES" ]; then
+        echo "... and $((PLAN_FILES - SHOW_FILES)) more"; break
+      fi
+      printf '%s  %8s  %s\n' "$(day "$key")" "$(human "$bytes")" "$path"
+    done < "$RUN_DIR/$JOB.plan"
+  fi
+  rm -f "$RUN_DIR/$JOB.plan"
+}
+
+limits_text() {
+  local s=""
+  [ "$SIZE_LIMIT_GB" -eq 0 ] || s+="folder at most $SIZE_LIMIT_GB GB, "
+  if [ "$FREE_MIN" -gt 0 ]; then
+    if [ "$FREE_UNIT" = pct ]; then s+="disk at least $FREE_MIN% free, "; else s+="disk at least $FREE_MIN GB free, "; fi
+  fi
+  [ "$MAX_AGE_DAYS" -eq 0 ] || s+="footage at most $MAX_AGE_DAYS days old, "
+  echo "${s%, }"
+}
+
+# Keep the statistics just computed, with the rest of the state as it is (the last result stays).
+save_stats() {
+  local s_bytes=$STAT_BYTES s_files=$STAT_FILES s_old=$STAT_OLDEST s_new=$STAT_NEWEST s_rate=$STAT_RATE s_time=$STAT_TIME s_un=$STAT_UNREAD
+  load_state
+  STAT_BYTES=$s_bytes STAT_FILES=$s_files STAT_OLDEST=$s_old STAT_NEWEST=$s_new STAT_RATE=$s_rate STAT_TIME=$s_time STAT_UNREAD=$s_un
+  save_state
+}
+
+scan_now() {  # settings valid, folder there, scanned, statistics saved; dies with the reason otherwise
+  local p
+  p=$(job_problem); [ -z "$p" ] || die "settings: $p"
+  p=$(resolve_dir); [ -z "$p" ] || die "$p"
+  resolve_dir
+  mkdir -p "$RUN_DIR"
+  scan
+  [ -f "$RUN_DIR/$JOB.scan" ] || die "could not read $DIR"
+  compute_stats
+  save_stats
+}
+
+cmd_scan() {
+  load_job "$1" || exit 1
+  need_array
+  mkdir -p "$RUN_DIR"
+  exec 9>"$RUN_DIR/$JOB.lock"
+  flock -n 9 || die "$JOB is running; try again when it has finished"
+  scan_now
+  echo "$STAT_FILES file(s), $(human "$STAT_BYTES")"
+}
+
+# A path chosen in Browse: relative to the job's folder, not empty, no . or .. parts, no line breaks.
+valid_item() {
+  [ -n "$1" ] && [[ $1 != /* ]] && [[ $1 != *$'\n'* ]] && [[ /$1/ != */../* ]] && [[ /$1/ != */./* ]] && [[ $1 != *//* ]]
+}
+
+cmd_delete() {
+  load_job "$1" || exit 1
+  [ "${2:-}" = --from-file ] && [ -f "${3:-}" ] || die "usage: $PLUGIN delete <job> --from-file FILE"
+  local list=$3
+  need_array
+  mkdir -p "$RUN_DIR"
+  exec 9>"$RUN_DIR/$JOB.lock"
+  flock -n 9 || die "$JOB is running; try again when it has finished"
+  local p
+  p=$(job_problem); [ -z "$p" ] || die "settings: $p"
+  p=$(resolve_dir); [ -z "$p" ] || die "$p"
+  resolve_dir
+  load_keep
+
+  local rel target real files=0 bytes=0 items=0 skipped=0 n b left
+  while IFS= read -r -d '' rel || [ -n "$rel" ]; do
+    rel=${rel%/}
+    if ! valid_item "$rel"; then echo "skipped (not a path inside the folder): $rel"; skipped=$((skipped + 1)); continue; fi
+    target=$DIR/$rel
+    if [ -L "$target" ]; then echo "skipped (a link): $rel"; skipped=$((skipped + 1)); continue; fi
+    if ! real=$(realpath -e -- "$target" 2>/dev/null); then echo "skipped (no longer there): $rel"; skipped=$((skipped + 1)); continue; fi
+    # Must still be inside the folder once resolved, and never the folder itself.
+    case $real in "$DIR"/*) ;; *) echo "skipped (outside the folder): $rel"; skipped=$((skipped + 1)); continue ;; esac
+    # Kept items are never deleted, not even by hand: stop keeping them first.
+    if is_kept "${real#"$DIR"/}"; then echo "skipped (kept): $rel"; skipped=$((skipped + 1)); continue; fi
+    if [ -d "$real" ] && holds_kept "${real#"$DIR"/}"; then echo "skipped (holds kept items): $rel"; skipped=$((skipped + 1)); continue; fi
+    if [ -d "$real" ]; then
+      # Only regular files on this disk, then the folders left empty; nothing in another mount, no links followed.
+      read -r n b < <(find "$real" -mount -type f -printf '%b\n' 2>/dev/null | gawk '{ n++; s += $1 * 512 } END { printf "%d %d\n", n, s }')
+      find "$real" -mount -type f -delete 2>/dev/null || true
+      find "$real" -mount -depth -type d -empty -delete 2>/dev/null || true
+      left=0; [ ! -d "$real" ] || left=$( { find "$real" -mount -type f 2>/dev/null || true; } | wc -l)
+      files=$((files + n - left)); bytes=$((bytes + b))
+      [ "$left" -eq 0 ] || echo "$left file(s) in $rel could not be deleted"
+    elif [ -f "$real" ]; then
+      b=$(( $(stat -c %b -- "$real") * 512 ))
+      if rm -f -- "$real" && [ ! -e "$real" ]; then files=$((files + 1)); bytes=$((bytes + b)); else echo "could not delete $rel"; fi
+    else
+      echo "skipped (not a file or folder): $rel"; skipped=$((skipped + 1)); continue
+    fi
+    items=$((items + 1))
+  done < "$list"
+  local note=""; [ "$skipped" -eq 0 ] || note="; $skipped skipped"
+  log purge "deleted by hand: $files file(s), $(human "$bytes"), from $items selected item(s)$note"
+  scan
+  compute_stats
+  save_stats
+}
+
+cmd_keep() {
+  load_job "$1" || exit 1
+  local op=${2:-list} list=${4:-}
+  load_keep
+  if [ "$op" = list ]; then
+    local k
+    for k in "${!KEPT[@]}"; do printf '%s\n' "${k#/}"; done | LC_ALL=C sort
+    return 0
+  fi
+  { [ "$op" = add ] || [ "$op" = remove ]; } && [ "${3:-}" = --from-file ] && [ -f "$list" ] ||
+    die "usage: $PLUGIN keep <job> [list | add|remove --from-file FILE]"
+  local rel target real k n=0 skipped=0
+  if [ "$op" = add ]; then
+    need_array
+    mkdir -p "$RUN_DIR"
+    # Not while a check runs: it has already planned, and might delete what is being kept.
+    exec 9>"$RUN_DIR/$JOB.lock"
+    flock -n 9 || die "$JOB is running; try again when it has finished"
+    local p
+    p=$(job_problem); [ -z "$p" ] || die "settings: $p"
+    p=$(resolve_dir); [ -z "$p" ] || die "$p"
+    resolve_dir
+    while IFS= read -r -d '' rel || [ -n "$rel" ]; do
+      rel=${rel%/}
+      if ! valid_item "$rel"; then echo "skipped (not a path inside the folder): $rel"; skipped=$((skipped + 1)); continue; fi
+      target=$DIR/$rel
+      if [ -L "$target" ]; then echo "skipped (a link): $rel"; skipped=$((skipped + 1)); continue; fi
+      if ! real=$(realpath -e -- "$target" 2>/dev/null); then echo "skipped (no longer there): $rel"; skipped=$((skipped + 1)); continue; fi
+      case $real in "$DIR"/*) ;; *) echo "skipped (outside the folder): $rel"; skipped=$((skipped + 1)); continue ;; esac
+      if [ ! -f "$real" ] && [ ! -d "$real" ]; then echo "skipped (not a file or folder): $rel"; skipped=$((skipped + 1)); continue; fi
+      rel=${real#"$DIR"/}   # as scan lists it
+      if is_kept "$rel"; then echo "already kept: $rel"; continue; fi
+      # A kept folder covers what is inside it.
+      for k in "${!KEPT[@]}"; do [[ $k != "/$rel"/* ]] || unset 'KEPT[$k]'; done
+      KEPT["/$rel"]=1; n=$((n + 1))
+      echo "kept: $rel"
+    done < "$list"
+    save_keep
+    [ "$n" -eq 0 ] || logq info "kept from purges: $n file(s) or folder(s)"
+  else
+    while IFS= read -r -d '' rel || [ -n "$rel" ]; do
+      rel=${rel%/}
+      if [ -n "$rel" ] && [ -n "${KEPT["/$rel"]+x}" ]; then
+        unset 'KEPT["/$rel"]'; n=$((n + 1)); echo "no longer kept: $rel"
+      elif valid_item "$rel" && is_kept "$rel"; then
+        echo "skipped (inside a kept folder: stop keeping the folder instead): $rel"; skipped=$((skipped + 1))
+      else
+        echo "skipped (not kept): $rel"; skipped=$((skipped + 1))
+      fi
+    done < "$list"
+    save_keep
+    [ "$n" -eq 0 ] || logq info "no longer kept: $n file(s) or folder(s)"
+  fi
+  local note=""; [ "$skipped" -eq 0 ] || note=", $skipped skipped"
+  echo "$n changed$note; ${#KEPT[@]} kept"
+}
+
+cmd_status() {
+  load_job "$1" || exit 1
+  load_state
+  echo "Job:         $JOB ($([ "$ENABLED" = yes ] && echo enabled || echo disabled))"
+  echo "Folder:      /mnt/$DISK/$FOLDER"
+  echo "Limits:      $(limits_text)"
+  echo "Always keep: the last $KEEP_DAYS day(s); purges go $HEADROOM_PCT% below a limit"
+  local fpat; fpat=$(format_pattern "$TIME_FORMAT") || fpat=""
+  echo "Age from:    $([ "$AGE_FROM" = name ] && echo "date and time in the name (format $TIME_FORMAT${fpat:+: $fpat}), else folder date, else modified time" || echo "modified time")"
+  echo "Files:       ${MATCH:-all}"
+  load_keep
+  [ ${#KEPT[@]} -eq 0 ] || echo "Kept:        ${#KEPT[@]} file(s) or folder(s), never deleted (nvr-footage-retention keep $JOB)"
+  echo "Schedule:    $SCHEDULE"
+  echo "Last check:  $(day "$LAST_RUN") ${LAST_RESULT:-never} ${LAST_SUMMARY:+- $LAST_SUMMARY}"
+  echo "Last purge:  $(day "$LAST_PURGE") ${LAST_PURGE_SUMMARY}"
+  if [ -n "$STAT_TIME" ]; then
+    echo "Footage:     $(human "$STAT_BYTES") in $STAT_FILES file(s), $(day "$STAT_OLDEST") to $(day "$STAT_NEWEST"), about $(human "$STAT_RATE") a day (as of $(day "$STAT_TIME"))"
+  fi
+  local p; p=$(job_problem); [ -z "$p" ] || echo "Problem:     $p"
+}
+
+cmd_check() {
+  load_job "$1" || exit 1
+  local p; p=$(job_problem)
+  [ -z "$p" ] || die "$p"
+  p=$(resolve_dir)
+  [ -z "$p" ] || die "$p"
+  echo ok
+}
+
+cmd_list() {
+  local j
+  for j in $(job_names); do
+    ( load_job "$j" && load_state
+      printf '%-20s %-3s /mnt/%s/%s  [%s]  %s %s\n' "$j" "$ENABLED" "$DISK" "$FOLDER" "$SCHEDULE" "${LAST_RESULT:-never}" "$(day "$LAST_RUN")"
+    ) || true
+  done
+}
+
+cmd_apply_schedule() {
+  local j lines=""
+  for j in $(job_names); do
+    lines+=$( ( load_job "$j" || exit 0
+      if [ "$ENABLED" != yes ] || [ "$SCHEDULE" = disabled ] || [ -n "$(job_problem)" ]; then exit 0; fi
+      printf '%s %s run %s >/dev/null 2>&1\n' "$SCHEDULE" "$SELF" "$j"
+    ) 2>/dev/null || true )
+    lines+=$'\n'
+  done
+  lines=$(grep -v '^$' <<<"$lines" || true)
+  mkdir -p "$CFG_DIR"
+  if [ -n "$lines" ]; then
+    printf '# Generated %s schedule:\n%s\n\n' "$PLUGIN" "$lines" > "$CRON_FILE"
+    echo "scheduled $(grep -c '' <<<"$lines") job(s)"
+  else
+    rm -f "$CRON_FILE"; echo "nothing scheduled"
+  fi
+  if [ -x /usr/local/sbin/update_cron ]; then /usr/local/sbin/update_cron; fi
+  return 0
+}
+
+cmd_notify_test() {
+  local lv
+  case ${1:-} in error) lv=alert ;; warning) lv=warning ;; recovery) lv=cleared ;; purge) lv=normal ;;
+    *) die "usage: $PLUGIN notify-test error|warning|recovery|purge" ;; esac
+  [ -x /usr/local/emhttp/webGui/scripts/notify ] || die "Unraid's notify script isn't there"
+  if [ "$NOTIFY_ROUTE" = custom ]; then
+    case $lv in alert) [ "$NOTIFY_ERROR" != 0 ] ;; warning) [ "$NOTIFY_WARNING" != 0 ] ;; cleared) [ "$NOTIFY_RECOVER" != 0 ] ;;
+                *) [ "$NOTIFY_INFO" != 0 ] ;; esac ||
+      die "that kind of notification is set to go nowhere"
+  fi
+  deliver "$lv" "NVR Footage Retention: test ($1)" "A test of how NVR Footage Retention delivers its ${1} notifications."
+  echo "sent"
+}
+
+# Which recording times a format reads from a folder's files (deletes nothing). PASSED when it reads the time from the
+# name of every file that isn't hidden (a name, or a folder above it, starting with "."), FAILED otherwise (and for a
+# folder with no such files); then examples of files it reads and the ones it doesn't. The folder needn't belong to
+# a job, but must be on a disk or pool under /mnt.
+cmd_test_format() {  # folder format ("" = any built-in format)
+  local path=${1%/} fmt=${2:-} rest p out
+  [[ $path == /mnt/?*/?* ]] || die "choose a folder on a disk or pool, under /mnt"
+  rest=${path#/mnt/}; DISK=${rest%%/*}; FOLDER=${rest#*/}
+  { valid_disk "$DISK" && valid_rel "$FOLDER"; } || die "not a folder this plugin can use: $path"
+  valid_time_format "$fmt" || die "invalid time format '$fmt'"
+  p=$(resolve_dir); [ -z "$p" ] || die "$p"
+  resolve_dir
+  JOB=test-format AGE_FROM=name MATCH=""
+  out=$(mktemp "${TMPDIR:-/tmp}/$PLUGIN-format.XXXXXX") || die "can't make a temporary file"
+  scan "$out" "$fmt" 1
+  gawk 'BEGIN { RS = "\0"; FS = "\t" }
+    function when(t) { return strftime("%Y-%m-%d %H:%M:%S", t) }
+    $5 ~ /(^|\/)\./ { hid++; next }
+    { n++; c[$6]++
+      if ($6 == "f") { if (nf < 8) f[++nf] = "  " when($1) "  " $5 }
+      else if (no < 20) o[++no] = "  " ($6 == "d" ? "folder date   " : "modified time ") when($1) "  " $5 }
+    END {
+      bad = n - c["f"]
+      if (!n) print "FAILED: no files to test in this folder" (hid ? " (only hidden ones)" : "") "."
+      else if (!bad) printf "PASSED: the format reads the recording time of all %d file(s).\n", n
+      else printf "FAILED: the format can'"'"'t read %d of %d file(s): %d would use a date in their folders, %d their modified time.\n", bad, n, c["d"], c["m"]
+      if (hid) printf "%d hidden file(s) ignored.\n", hid
+      if (no) { print "\nNot read by the format" (bad > no ? " (the first " no ")" : "") ":"; for (i = 1; i <= no; i++) print o[i] }
+      if (nf) { print "\nRead by the format (oldest first" (c["f"] > nf ? ", the first " nf : "") "):"; for (i = 1; i <= nf; i++) print f[i] }
+    }' "$out"
+  rm -f "$out"
+}
+
+need_job() { [ -n "${1:-}" ] || die "usage: $PLUGIN $2 <job>"; }
+
+case "${1:-}" in
+  list)           cmd_list ;;
+  status)         need_job "${2:-}" status;  cmd_status "$2" ;;
+  check)          need_job "${2:-}" check;   cmd_check "$2" ;;
+  run)            need_job "${2:-}" run;     cmd_run "$2" ;;
+  preview)        need_job "${2:-}" preview; cmd_preview "$2" "${3:-}" ;;
+  scan)           need_job "${2:-}" scan;    cmd_scan "$2" ;;
+  delete)         need_job "${2:-}" delete;  cmd_delete "$2" "${3:-}" "${4:-}" ;;
+  keep)           need_job "${2:-}" keep;    cmd_keep "$2" "${3:-}" "${4:-}" "${5:-}" ;;
+  apply-schedule) cmd_apply_schedule ;;
+  notify-test)    cmd_notify_test "${2:-}" ;;
+  test-format)    cmd_test_format "${2:-}" "${3:-}" ;;
+  *) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

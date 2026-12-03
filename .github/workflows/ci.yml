@@ -1,0 +1,17 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests (shellcheck, PHP and page JS checks, versions, then the container suite)
+        run: |
+          command -v php >/dev/null || { sudo apt-get -qq update && sudo apt-get -qq install -y php-cli >/dev/null; }
+          tests/run.sh
+      - name: Build (also checks the .plg is well-formed XML)
+        run: ./build.sh

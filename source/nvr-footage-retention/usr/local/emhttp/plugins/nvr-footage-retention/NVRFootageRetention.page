@@ -1,0 +1,1754 @@
+Menu="Utilities"
+Title="NVR Footage Retention"
+Icon="video-camera"
+Markdown="false"
+---
+<?php
+/* Settings -> User Utilities -> NVR Footage Retention. Jobs live in /boot/config/plugins/nvr-footage-retention/jobs/<job>.cfg,
+ * read and written through include/exec.php. */
+$frCsrf = $var['csrf_token'] ?? '';
+?>
+<link type="text/css" rel="stylesheet" href="<?autov('/webGui/styles/jquery.filetree.css')?>">
+<script src="<?autov('/webGui/javascript/jquery.filetree.js')?>" charset="utf-8"></script>
+<style>
+#nvr-footage-retention dl { margin: 0.4em 0; }
+#nvr-footage-retention .fr-section { margin-top: 1.5em; padding-top: 0.5em; border-top: 1px solid rgba(128,128,128,0.3); font-weight: bold; }
+/* Settings: a heading that folds Notifications and Footage preview away (remembered in this browser). */
+#nvr-footage-retention .fr-coll { cursor: pointer; user-select: none; }
+#nvr-footage-retention .fr-coll .fr-chev { display: inline-block; width: 1em; font-size: 0.85em; transition: transform 0.15s; }
+#nvr-footage-retention .fr-coll[aria-expanded="true"] .fr-chev { transform: rotate(90deg); }
+#nvr-footage-retention .fr-setbody > .fr-section:first-child { border-top: 0; margin-top: 0.4em; }
+#nvr-footage-retention .fr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em 2em; }
+#nvr-footage-retention .fr-head .fr-grow { flex: 1; }
+#nvr-footage-retention .fr-nkinds { display: inline-flex; flex-wrap: wrap; gap: 4px 16px; margin-right: 1em; }
+#nvr-footage-retention .fr-tipbox { position: fixed; z-index: 9005; max-width: 380px; padding: 8px 10px; border-radius: 4px; display: none;
+                                 background: #222; color: #eee; font-size: 12px; font-weight: normal; line-height: 1.45; white-space: pre-line;
+                                 box-shadow: 0 4px 16px rgba(0,0,0,0.4); pointer-events: none; text-align: left; }
+#nvr-footage-retention [data-tipped] { cursor: help; text-decoration: underline dotted rgba(128,128,128,0.6); text-underline-offset: 3px; }
+#nvr-footage-retention .fr-nkinds label { margin: 0; display: inline-flex; align-items: center; gap: 4px; }
+#nvr-footage-retention .fr-nroute { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; margin: 0.4em 0; }
+#nvr-footage-retention .fr-nroute label { margin: 0; display: inline-flex; align-items: center; gap: 5px; }
+#nvr-footage-retention .fr-tfmt { width: auto; border-collapse: collapse; margin: 0.4em 0; }
+#nvr-footage-retention .fr-tfmt th, #nvr-footage-retention .fr-tfmt td { padding: 3px 14px 3px 0; text-align: left; font-weight: normal; border: 0; background: none; vertical-align: middle; }
+#nvr-footage-retention .fr-tfmt th { color: #888; font-size: 0.9em; }
+#nvr-footage-retention .fr-tfmt td.fr-ex { color: #888; font-size: 0.9em; white-space: nowrap; }
+#nvr-footage-retention .fr-tfmt input[type=text] { margin: 0; width: 12em; }
+#nvr-footage-retention .fr-tfmt input.fr-tf-fmt { width: 22em; font-family: monospace; }
+#nvr-footage-retention .fr-tfmt code { font-size: 0.95em; }
+#nvr-footage-retention .fr-tfmt input[type=button] { margin: 0 6px 0 0; padding: 2px 10px; min-width: 0; font-size: 0.85em; }
+#nvr-footage-retention .fr-tfmt input.fr-tf-test { min-width: 7em; }
+#nvr-footage-retention .fr-tfmt input.fr-tf-pass { color: #fff; background: #3c3; border-color: #3c3; }
+#nvr-footage-retention .fr-tfmt input.fr-tf-fail { color: #fff; background: #e05d44; border-color: #e05d44; }
+#nvr-footage-retention .fr-tf-res { margin: 0.6em 0 0; font-weight: bold; }
+#nvr-footage-retention .fr-tf-res .fr-pill { font-size: 0.85em; margin-right: 8px; }
+#nvr-footage-retention .fr-tf-out { max-height: 20em; overflow: auto; white-space: pre; margin: 0.4em 0; padding: 6px 8px; }
+#nvr-footage-retention .fr-ngrid { width: auto; border-collapse: collapse; margin: 0.4em 0; }
+#nvr-footage-retention .fr-ngrid th, #nvr-footage-retention .fr-ngrid td { padding: 3px 14px 3px 0; text-align: center; font-weight: normal; border: 0; background: none; }
+#nvr-footage-retention .fr-ngrid th { color: #888; font-size: 0.9em; }
+#nvr-footage-retention .fr-ngrid td:first-child, #nvr-footage-retention .fr-ngrid th:first-child { text-align: left; min-width: 11em; }
+#nvr-footage-retention .fr-ngrid input[type=button] { margin: 0; padding: 2px 10px; min-width: 0; font-size: 0.85em; }
+#nvr-footage-retention .fr-ngrid.fr-off td:not(:last-child) { opacity: 0.55; }
+#nvr-footage-retention .fr-nbtns input { margin: 0.5em 8px 0 0; }
+#nvr-footage-retention .fr-loglvl { margin: 0; font-weight: normal; display: inline-flex; align-items: center; gap: 6px; }
+#nvr-footage-retention .fr-loglvl select { width: auto; min-width: 0; margin: 0; }
+#nvr-footage-retention .fr-logbar { margin: 0.3em 0 0.5em; }
+#nvr-footage-retention .fr-logbar .fr-lbl { min-width: 16em; }   /* so the settings' dropdowns line up */
+#nvr-footage-retention .fr-yesno { padding-right: 0.8em; }
+#nvr-footage-retention .fr-head input[type=button] { margin: 0; font-weight: normal; }
+#nvr-footage-retention div.fr-warn { margin: 0 0 0.8em; padding: 8px 12px; border-left: 3px solid #e0a000; background: rgba(224,160,0,0.1); }
+#nvr-footage-retention .fr-intro { margin: 0.4em 0 0.8em; color: #888; font-size: 0.9em; max-width: 60em; }
+#nvr-footage-retention .fr-sub { color: #888; font-size: 0.9em; }
+#nvr-footage-retention .fr-path { font-family: monospace; font-size: 0.95em; }
+#nvr-footage-retention .fr-ok { color: #3c3; } #nvr-footage-retention .fr-warn { color: #e0a000; } #nvr-footage-retention .fr-bad { color: #e05d44; }
+#nvr-footage-retention pre { white-space: pre-wrap; font-family: monospace; font-size: 0.9em; max-height: 26em; overflow: auto;
+                         background: rgba(128,128,128,0.08); padding: 0.6em; border-radius: 4px; margin: 0.4em 0; }
+#nvr-footage-retention .fr-card { border: 1px solid rgba(128,128,128,0.3); border-radius: 6px; margin: 0 0 12px; }
+#nvr-footage-retention .fr-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px;
+                                   border-bottom: 1px solid rgba(128,128,128,0.2); background: rgba(128,128,128,0.06); border-radius: 6px 6px 0 0; }
+#nvr-footage-retention .fr-card-title { flex: 1; min-width: 10em; display: flex; align-items: center; gap: 8px; font-size: 1.05em; }
+#nvr-footage-retention .fr-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+#nvr-footage-retention .fr-actions input[type=button] { margin: 0; min-width: 0; padding: 4px 12px; }
+#nvr-footage-retention .fr-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); }
+#nvr-footage-retention .fr-cell { padding: 8px 12px; min-width: 0; overflow-wrap: anywhere; }
+#nvr-footage-retention .fr-cell + .fr-cell { border-left: 1px solid rgba(128,128,128,0.15); }
+#nvr-footage-retention .fr-cell > div { margin: 1px 0; }
+#nvr-footage-retention .fr-label { font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.04em; color: #888; margin-bottom: 4px; }
+#nvr-footage-retention .fr-problem { padding: 6px 12px; border-top: 1px solid rgba(128,128,128,0.15); }
+@media (max-width: 1100px) {
+  #nvr-footage-retention .fr-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  #nvr-footage-retention .fr-cell:nth-child(3) { border-left: 0; }
+  #nvr-footage-retention .fr-cell:nth-child(n+3) { border-top: 1px solid rgba(128,128,128,0.15); }
+}
+@media (max-width: 640px) {
+  #nvr-footage-retention .fr-grid { grid-template-columns: minmax(0,1fr); }
+  #nvr-footage-retention .fr-cell + .fr-cell { border-left: 0; border-top: 1px solid rgba(128,128,128,0.15); }
+}
+#nvr-footage-retention .fr-pill { font-size: 0.75em; padding: 1px 8px; border-radius: 10px; border: 1px solid currentColor; font-weight: normal; white-space: nowrap; }
+#nvr-footage-retention .fr-bar { position: relative; height: 8px; margin: 4px 0 2px; border-radius: 4px; background: rgba(128,128,128,0.25); overflow: hidden; }
+#nvr-footage-retention .fr-bar > div { height: 100%; background: #3c9; transition: width 0.5s; }
+#nvr-footage-retention .fr-bar > div.fr-near { background: #e0a000; } #nvr-footage-retention .fr-bar > div.fr-over { background: #e05d44; }
+#nvr-footage-retention .fr-bar > span { position: absolute; top: 0; bottom: 0; width: 2px; background: currentColor; opacity: 0.7; }
+#nvr-footage-retention #fr-editor { display: none; border: 1px solid rgba(128,128,128,0.3); border-radius: 6px; padding: 0 12px 8px; margin: 8px 0 12px; }
+#nvr-footage-retention #fr-editor .fr-section { border-top: 0; margin-top: 0.8em; }
+#nvr-footage-retention #fr-editor .fr-section ~ .fr-section { border-top: 1px solid rgba(128,128,128,0.2); }
+#nvr-footage-retention form dd .fr-help { display: block; color: #888; font-size: 0.9em; margin: 3px 0 0; }
+#nvr-footage-retention form dd .fr-help:empty { display: none; }
+#nvr-footage-retention input.fr-wide, #nvr-footage-retention textarea.fr-wide { width: 340px; max-width: 100%; }
+#nvr-footage-retention select { width: auto; min-width: 0; align-self: flex-start; }
+#nvr-footage-retention .fr-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#nvr-footage-retention .fr-row input, #nvr-footage-retention .fr-row select { margin: 0; width: auto; }
+#nvr-footage-retention .fr-row input[type=number] { width: 7em; }
+#nvr-footage-retention .fr-row label { margin: 0; }
+#nvr-footage-retention .fr-limit.fr-off .fr-limit-val { opacity: 0.4; }
+/* Unraid's folder browser (jquery.filetree) is placed absolutely where it falls: a plain block wrapper puts it under the box. */
+#nvr-footage-retention .fr-pathbox { display: block; }
+#nvr-footage-retention .fr-pathbox .fileTree { width: 340px; max-width: 90vw; max-height: 300px; overflow-y: auto; box-sizing: border-box;
+                                           box-shadow: 0 4px 16px rgba(0,0,0,0.25); }
+#nvr-footage-retention details.fr-adv { margin: 0.8em 0 0.4em; }
+#nvr-footage-retention details.fr-adv > summary { cursor: pointer; font-weight: bold; padding: 4px 0; }
+#nvr-footage-retention .fr-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#nvr-footage-retention .fr-buttons input[type=button] { width: auto; min-width: 8em; margin: 0; }
+#nvr-footage-retention .fr-out-head { margin-top: 0.8em; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#nvr-footage-retention .fr-out-head input[type=button] { margin: 0; font-weight: normal; min-width: 0; padding: 4px 12px; }
+#nvr-footage-retention .fr-modal { position: fixed; inset: 0; z-index: 9000; background: rgba(0,0,0,0.55); display: none; align-items: center; justify-content: center; }
+#nvr-footage-retention .fr-modal.open { display: flex; }
+#nvr-footage-retention .fr-dialog { width: min(1000px, 94vw); max-height: 88vh; display: flex; flex-direction: column; border-radius: 6px;
+                                box-shadow: 0 10px 40px rgba(0,0,0,0.5); border: 1px solid rgba(128,128,128,0.35); background: var(--background-color, #f2f2f2); }
+#nvr-footage-retention .fr-dlg-head { display: flex; align-items: center; gap: 1em; padding: 12px 16px; border-bottom: 1px solid rgba(128,128,128,0.3); }
+#nvr-footage-retention .fr-dlg-head h3 { margin: 0; font-size: 1.15em; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#nvr-footage-retention .fr-dlg-x { cursor: pointer; font-size: 1.4em; opacity: 0.7; background: none; border: 0; color: inherit; padding: 0 4px; min-width: 0; margin: 0; }
+#nvr-footage-retention .fr-dlg-x:hover { opacity: 1; }
+#nvr-footage-retention .fr-dlg-tools { padding: 8px 16px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; border-bottom: 1px solid rgba(128,128,128,0.2); }
+#nvr-footage-retention .fr-dlg-tools input[type=button] { margin: 0; padding: 4px 10px; min-width: 0; }
+#nvr-footage-retention .fr-dlg-body { overflow: auto; padding: 6px 16px; flex: 1; min-height: 14em; }
+#nvr-footage-retention .fr-dlg-foot { padding: 10px 16px; border-top: 1px solid rgba(128,128,128,0.3); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#nvr-footage-retention .fr-dlg-foot .fr-grow { flex: 1; min-width: 14em; }
+#nvr-footage-retention .fr-dlg-foot input[type=button] { margin: 0; }
+#nvr-footage-retention ul.fr-tree { list-style: none; margin: 0; padding-left: 1.4em; }
+#nvr-footage-retention .fr-dlg-body > ul.fr-tree { padding-left: 0; }
+#nvr-footage-retention ul.fr-tree li { margin: 0; }
+#nvr-footage-retention .fr-node { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 3px; white-space: nowrap; }
+#nvr-footage-retention .fr-node:hover { background: rgba(128,128,128,0.12); }
+#nvr-footage-retention #fr-b-body .fr-node { cursor: pointer; }   /* a click on the row selects it */
+#nvr-footage-retention .fr-node input[type=checkbox] { margin: 0; flex-shrink: 0; }
+#nvr-footage-retention .fr-tw { width: 1em; text-align: center; cursor: pointer; opacity: 0.8; flex-shrink: 0; }
+#nvr-footage-retention .fr-icon { flex-shrink: 0; opacity: 0.8; }
+#nvr-footage-retention .fr-icon.fa-folder, #nvr-footage-retention .fr-icon.fa-folder-open { color: #e0a000; opacity: 1; }
+#nvr-footage-retention .fr-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#nvr-footage-retention li.fr-dir > .fr-node .fr-name { cursor: pointer; }
+#nvr-footage-retention .fr-meta { color: #888; font-size: 0.88em; margin-left: auto; padding-left: 1.5em; flex-shrink: 0; }
+#nvr-footage-retention .fr-size { display: inline-block; min-width: 6em; text-align: right; font-variant-numeric: tabular-nums; color: inherit; }
+#nvr-footage-retention li.fr-dir > ul.fr-tree { display: none; }
+#nvr-footage-retention li.fr-dir.fr-open > ul.fr-tree { display: block; }
+#nvr-footage-retention li.fr-other > .fr-node .fr-name { opacity: 0.7; }
+#nvr-footage-retention li.fr-media > .fr-node .fr-name { cursor: pointer; }
+#nvr-footage-retention li.fr-media > .fr-node .fr-icon { cursor: pointer; padding: 3px; margin: -3px; border-radius: 3px; }
+#nvr-footage-retention li.fr-media > .fr-node .fr-icon:hover { background: rgba(128,128,128,0.2); opacity: 1; }
+#nvr-footage-retention li.fr-media > .fr-node .fr-name:hover { text-decoration: underline; }
+#nvr-footage-retention li.fr-playing > .fr-node { background: rgba(224,160,0,0.18); }
+#nvr-footage-retention #fr-player { z-index: 9001; }
+#nvr-footage-retention #fr-player .fr-dialog { width: min(1200px, 96vw); max-height: 94vh; }
+#nvr-footage-retention .fr-stage { background: #000; display: flex; align-items: center; justify-content: center; min-height: 240px; position: relative; }
+#nvr-footage-retention .fr-stage video, #nvr-footage-retention .fr-stage img { display: block; max-width: 100%; max-height: calc(94vh - 190px); }
+#nvr-footage-retention .fr-stage .fr-msg { position: absolute; color: #ddd; padding: 1em; text-align: center; }
+#nvr-footage-retention .fr-scrub { display: flex; align-items: center; gap: 10px; padding: 10px 16px 0; font-variant-numeric: tabular-nums; font-size: 0.9em; }
+#nvr-footage-retention .fr-scrub.fr-off { opacity: 0.4; pointer-events: none; }
+#nvr-footage-retention .fr-track { position: relative; flex: 1; height: 18px; cursor: pointer; touch-action: none; }
+#nvr-footage-retention .fr-track::before { content: ""; position: absolute; left: 0; right: 0; top: 7px; height: 4px; border-radius: 2px; background: rgba(128,128,128,0.3); }
+#nvr-footage-retention .fr-track:hover::before, #nvr-footage-retention .fr-track.fr-drag::before { top: 6px; height: 6px; }
+#nvr-footage-retention .fr-buf, #nvr-footage-retention .fr-done { position: absolute; left: 0; top: 7px; height: 4px; border-radius: 2px; pointer-events: none; }
+#nvr-footage-retention .fr-track:hover .fr-buf, #nvr-footage-retention .fr-track:hover .fr-done,
+#nvr-footage-retention .fr-track.fr-drag .fr-buf, #nvr-footage-retention .fr-track.fr-drag .fr-done { top: 6px; height: 6px; }
+#nvr-footage-retention .fr-buf { background: rgba(128,128,128,0.45); }
+#nvr-footage-retention .fr-done { background: #e0a000; }
+#nvr-footage-retention .fr-knob { position: absolute; top: 3px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #e0a000;
+                              box-shadow: 0 0 0 2px rgba(0,0,0,0.25); pointer-events: none; }
+#nvr-footage-retention .fr-tip { position: absolute; bottom: 20px; transform: translateX(-50%); padding: 2px 6px; border-radius: 3px; font-size: 0.85em;
+                             background: rgba(0,0,0,0.8); color: #fff; pointer-events: none; display: none; white-space: nowrap; }
+#nvr-footage-retention .fr-track:hover .fr-tip, #nvr-footage-retention .fr-track.fr-drag .fr-tip { display: block; }
+#nvr-footage-retention .fr-stage video { cursor: pointer; }
+/* Full screen (.fr-fs: the browser's full screen, or the whole window where a page can't have it, as on iPhones): the
+   video fills the screen and the title and controls float over it; .fr-idle hides them. */
+#nvr-footage-retention #fr-player.fr-fs .fr-dialog { position: fixed; inset: 0; display: block; width: 100vw; max-width: none; height: 100vh; height: 100dvh;
+                                                  max-height: none; border: 0; border-radius: 0; background: #000; color: #fff; overflow: hidden; }
+#nvr-footage-retention #fr-player.fr-fs { z-index: 2147483000; }   /* above Unraid's header and footer bars */
+#nvr-footage-retention #fr-player.fr-fs .fr-stage { position: absolute; inset: 0; min-height: 0; }
+#nvr-footage-retention #fr-player.fr-fs .fr-stage video, #nvr-footage-retention #fr-player.fr-fs .fr-stage img { width: 100%; height: 100%; max-width: none;
+                                                  max-height: none; object-fit: contain; }
+#nvr-footage-retention #fr-player.fr-fs .fr-dlg-head, #nvr-footage-retention #fr-player.fr-fs .fr-pbar { position: absolute; left: 0; right: 0; z-index: 2;
+                                                  transition: opacity 0.3s; }
+#nvr-footage-retention #fr-player.fr-fs .fr-dlg-head { top: 0; border: 0; padding: 12px 16px 32px; background: linear-gradient(rgba(0,0,0,0.75), rgba(0,0,0,0)); }
+#nvr-footage-retention #fr-player.fr-fs .fr-dlg-head .fr-sub, #nvr-footage-retention #fr-player.fr-fs .fr-dlg-x { color: #ddd; }
+#nvr-footage-retention #fr-player.fr-fs .fr-pbar { bottom: 0; padding: 36px 0 env(safe-area-inset-bottom, 0); background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,0.8)); }
+#nvr-footage-retention #fr-player.fr-fs .fr-ctrl select { color: #fff; background: rgba(0,0,0,0.5); border-color: rgba(255,255,255,0.4); }
+#nvr-footage-retention #fr-player.fr-fs .fr-ctrl select option { color: #000; background: #fff; }
+#nvr-footage-retention #fr-player.fr-fs.fr-idle .fr-dlg-head, #nvr-footage-retention #fr-player.fr-fs.fr-idle .fr-pbar { opacity: 0; pointer-events: none; }
+#nvr-footage-retention #fr-player.fr-fs.fr-idle .fr-stage, #nvr-footage-retention #fr-player.fr-fs.fr-idle .fr-stage video { cursor: none; }
+#nvr-footage-retention #fr-p-hide { display: none; }
+#nvr-footage-retention #fr-player.fr-fs #fr-p-hide { display: inline-flex; }
+/* The playback buttons sit in the middle of the row whatever the rest is; the rest goes to the right (on a phone: below). */
+#nvr-footage-retention .fr-ctrl { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 4px 12px; padding: 6px 12px 10px; }
+#nvr-footage-retention .fr-transport, #nvr-footage-retention .fr-extra { display: flex; align-items: center; gap: 4px; }
+#nvr-footage-retention .fr-transport { grid-column: 2; }
+#nvr-footage-retention .fr-extra { grid-column: 3; justify-self: end; flex-wrap: wrap; justify-content: flex-end; }
+#nvr-footage-retention .fr-ctrl .fr-grow { flex: 1; }
+#nvr-footage-retention .fr-ib { display: inline-flex; align-items: center; justify-content: center; gap: 3px; box-sizing: border-box; height: 32px; min-width: 32px;
+                            margin: 0; padding: 0 7px; border: 0; border-radius: 4px; background: none; color: inherit; box-shadow: none;
+                            font: inherit; font-size: 15px; letter-spacing: 0; text-transform: none; cursor: pointer; opacity: 0.85; }
+#nvr-footage-retention .fr-ib:hover:not(:disabled) { background: rgba(128,128,128,0.18); opacity: 1; }
+#nvr-footage-retention .fr-ib:disabled { opacity: 0.3; cursor: default; }
+#nvr-footage-retention .fr-ib.fr-main { font-size: 20px; min-width: 40px; }
+#nvr-footage-retention .fr-ib small { font-size: 10px; font-weight: bold; }
+#nvr-footage-retention .fr-ib.fr-on { color: #e0a000; opacity: 1; }
+#nvr-footage-retention .fr-ib.fr-danger:hover:not(:disabled) { color: #e05d44; }
+#nvr-footage-retention .fr-ctrl select { width: auto; min-width: 0; margin: 0 4px; padding: 2px 4px; height: 28px; font-size: 13px; }
+#nvr-footage-retention .fr-sep { width: 1px; height: 20px; background: rgba(128,128,128,0.3); margin: 0 6px; }
+#nvr-footage-retention .fr-dlg-head .fr-ptitle { flex: 1; min-width: 0; }
+#nvr-footage-retention .fr-dlg-head .fr-ptitle h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#nvr-footage-retention .fr-dlg-head .fr-ptitle .fr-sub { font-size: 0.85em; }
+#nvr-footage-retention .fr-hover { position: fixed; z-index: 9002; width: 320px; padding: 4px; border-radius: 4px; pointer-events: none; display: none;
+                               background: #111; box-shadow: 0 6px 24px rgba(0,0,0,0.45); }
+#nvr-footage-retention .fr-hover video, #nvr-footage-retention .fr-hover img { display: block; width: 100%; height: 180px; object-fit: contain; background: #000; }
+#nvr-footage-retention .fr-hover .fr-hover-msg { position: absolute; inset: 4px; display: flex; align-items: center; justify-content: center;
+                                             color: #aaa; font-size: 0.85em; text-align: center; padding: 0 1em; }
+#nvr-footage-retention .fr-help-ico { cursor: help; opacity: 0.6; }
+#nvr-footage-retention .fr-keep-ico { color: #3c8dbc; flex-shrink: 0; }
+#nvr-footage-retention .fr-keep-ico.fr-inh { opacity: 0.45; }
+#nvr-footage-retention .fr-holds { color: #3c8dbc; }
+#nvr-footage-retention .fr-link { background: none; border: 0; padding: 0; margin: 0; min-width: 0; color: #3c8dbc; cursor: pointer;
+                              font: inherit; letter-spacing: 0; text-transform: none; box-shadow: none; text-decoration: underline; }
+#nvr-footage-retention .fr-node > .fr-unkeep { display: none; margin-left: 2px; font-size: 0.85em; flex-shrink: 0; }
+#nvr-footage-retention .fr-node:hover > .fr-unkeep, #nvr-footage-retention .fr-node:focus-within > .fr-unkeep { display: inline; }
+#nvr-footage-retention #fr-b-kept.fr-on { font-weight: bold; }
+#nvr-footage-retention #fr-b-kept { margin-left: 14px; }
+#nvr-footage-retention .fr-node > .fr-rekeep { margin-left: 2px; font-size: 0.85em; flex-shrink: 0; }
+#nvr-footage-retention .fr-node > .fr-unlock-ico { opacity: 0.45; flex-shrink: 0; }
+#nvr-footage-retention .fr-f-missing { display: none; padding: 4px 0 6px; }
+#nvr-footage-retention .fr-f-only .fr-f-missing:not(:empty) { display: block; }
+#nvr-footage-retention .fr-f-missing .fr-link { margin-left: 6px; }
+#nvr-footage-retention .fr-dlg-tools select { margin: 0; width: auto; min-width: 0; padding: 3px 6px; }
+#nvr-footage-retention .fr-f-only li[data-path]:not(.fr-kept):not(.fr-hold):not(.fr-was-kept), #nvr-footage-retention .fr-f-hide li.fr-kept { display: none; }
+#nvr-footage-retention .fr-f-note { display: none; padding: 1em 0; }
+#nvr-footage-retention .fr-f-only.fr-f-none .fr-f-note { display: block; }
+#nvr-footage-retention .fr-ctx { position: fixed; z-index: 9004; min-width: 190px; padding: 4px 0; border-radius: 5px; display: none;
+                             background: var(--background-color, #f2f2f2); border: 1px solid rgba(128,128,128,0.35); box-shadow: 0 6px 24px rgba(0,0,0,0.35); }
+#nvr-footage-retention .fr-ctx.open { display: block; }
+#nvr-footage-retention .fr-ctx button { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; margin: 0; padding: 6px 14px;
+                                    min-width: 0; border: 0; border-radius: 0; background: none; color: inherit; box-shadow: none; text-align: left;
+                                    font: inherit; font-size: 0.95em; letter-spacing: 0; text-transform: none; cursor: pointer; white-space: nowrap; }
+#nvr-footage-retention .fr-ctx button i { width: 1.1em; text-align: center; opacity: 0.8; }
+#nvr-footage-retention .fr-ctx button:hover:not(.fr-off), #nvr-footage-retention .fr-ctx button:focus:not(.fr-off) { background: rgba(128,128,128,0.18); outline: none; }
+#nvr-footage-retention .fr-ctx button.fr-off { opacity: 0.4; cursor: default; }
+#nvr-footage-retention .fr-ctx button.fr-danger:hover:not(.fr-off), #nvr-footage-retention .fr-ctx button.fr-danger:focus:not(.fr-off) { color: #e05d44; }
+#nvr-footage-retention .fr-ctx .fr-ctx-head { padding: 4px 14px 6px; font-size: 0.85em; color: #888; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#nvr-footage-retention .fr-ctx hr { margin: 4px 0; border: 0; border-top: 1px solid rgba(128,128,128,0.25); }
+#nvr-footage-retention li.fr-ctx-on > .fr-node { background: rgba(60,141,188,0.18); }
+/* Phones: Browse fills the screen; each row shows its whole name, with its date and size on a second line; bigger
+   rows to tap; the footer's buttons two by two. */
+@media (max-width: 640px) {
+  #nvr-footage-retention #fr-browse .fr-dialog { width: 100vw; height: 100vh; height: 100dvh; max-height: none; border-radius: 0; border: 0; }
+  #nvr-footage-retention #fr-player .fr-dialog { width: 100vw; border-radius: 0; border: 0; }
+  #nvr-footage-retention .fr-ctrl { grid-template-columns: minmax(0,1fr); }
+  #nvr-footage-retention .fr-transport, #nvr-footage-retention .fr-extra { grid-column: 1; justify-self: center; justify-content: center; }
+  #nvr-footage-retention .fr-dlg-head { padding: 10px 12px; }
+  #nvr-footage-retention .fr-dlg-tools { padding: 6px 12px; gap: 6px 8px; }
+  #nvr-footage-retention .fr-dlg-tools input[type=button] { padding: 4px 8px; font-size: 0.8em; }
+  #nvr-footage-retention .fr-dlg-body { padding: 4px 8px; }
+  #nvr-footage-retention #fr-b-body .fr-node { flex-wrap: wrap; white-space: normal; padding: 6px 4px; row-gap: 1px; }
+  #nvr-footage-retention #fr-b-body .fr-name { flex: 1 1 0; min-width: 40%; overflow-wrap: anywhere; }
+  #nvr-footage-retention #fr-b-body .fr-meta { flex-basis: 100%; box-sizing: border-box; margin-left: 0; padding-left: 3.6em; }
+  #nvr-footage-retention #fr-b-body .fr-size { min-width: 0; margin-left: 6px; }
+  #nvr-footage-retention .fr-dlg-foot { padding: 8px 12px; }
+  #nvr-footage-retention .fr-dlg-foot .fr-grow { flex-basis: 100%; min-width: 0; }
+  #nvr-footage-retention .fr-dlg-foot > input[type=button], #nvr-footage-retention .fr-dlg-foot > span:not(.fr-grow) { flex: 1 1 40%; display: flex; }
+  #nvr-footage-retention .fr-dlg-foot input[type=button] { width: 100%; padding: 6px 4px; font-size: 0.8em; }
+}
+/* Touch screens have no hover: what hovering shows is always there, and pressing and holding a row opens its menu. */
+@media (hover: none) {
+  #nvr-footage-retention .fr-node > .fr-unkeep { display: inline; }
+  #nvr-footage-retention #fr-b-body .fr-node { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  #nvr-footage-retention .fr-ctx button { padding: 10px 16px; }
+}
+</style>
+
+<div id="nvr-footage-retention">
+<div class="fr-section fr-head"><span class="fr-grow">Footage retention jobs</span><input type="button" id="fr-add" value="Add job"></div>
+<div class="fr-intro">Each job watches one folder of camera recordings, for example the folder your NVR backs up to over SMB.
+  When the folder grows past its size limit, the disk runs low on space, or footage gets older than you want to keep,
+  the oldest recordings are deleted first. Use Preview to see what a check would delete before it does.</div>
+<div class="fr-warn" id="fr-array" style="display:none"><i class="fa fa-pause-circle"></i> The array isn't started, so no checks run. They resume when it starts.</div>
+<div id="fr-jobs"><div class="fr-sub">loading...</div></div>
+
+<div class="fr-out-head" id="fr-out-head" style="display:none"><b id="fr-out-title"></b>
+  <input type="button" id="fr-out-all" value="Show every file" style="display:none">
+  <input type="button" id="fr-out-hide" value="Hide"></div>
+<pre id="fr-output" style="display:none"></pre>
+
+<form id="fr-editor" onsubmit="return false">
+<div class="fr-section" id="fr-editor-title">Add job</div>
+<input type="hidden" name="NEW" value="1">
+<dl><dt>Job name:</dt><dd><input type="text" name="JOB" class="fr-wide" maxlength="40" placeholder="e.g. cameras">
+  <span class="fr-help">lowercase letters, digits, - and _; can't be changed later</span></dd></dl>
+<dl><dt>Enabled:</dt><dd><select name="ENABLED"><option value="yes">Yes</option><option value="no">No (paused: the schedule doesn't run it)</option></select></dd></dl>
+<dl><dt>Folder:</dt><dd><div class="fr-pathbox"><input type="text" id="fr-path" class="fr-wide" autocomplete="off" spellcheck="false"
+  placeholder="e.g. /mnt/pool/share/UniFi" data-pickfilter="HIDE_FILES_FILTER" data-pickroot="/mnt" data-pickfolders="true"></div>
+  <span class="fr-help" id="fr-folder-help"></span></dd></dl>
+
+<div class="fr-section">Limits</div>
+<div class="fr-intro" style="margin-top:0.2em">Tick one or more. As soon as any of them is reached, the oldest footage is deleted until it isn't.</div>
+<dl class="fr-limit" data-limit="SIZE_LIMIT_GB"><dt><label><input type="checkbox" class="fr-limit-on"> Folder size:</label></dt>
+  <dd><span class="fr-row fr-limit-val">at most <input type="number" id="fr-size-num" min="0" step="any">
+    <select id="fr-size-unit"><option value="1">GB</option><option value="1000">TB</option></select></span>
+  <span class="fr-help">the most footage this folder may hold</span></dd></dl>
+<dl class="fr-limit" data-limit="FREE_MIN"><dt><label><input type="checkbox" class="fr-limit-on"> Free space on the disk:</label></dt>
+  <dd><span class="fr-row fr-limit-val">at least <input type="number" name="FREE_MIN" min="0">
+    <select name="FREE_UNIT"><option value="pct">% of the disk</option><option value="gb">GB</option></select></span>
+  <span class="fr-help" id="fr-free-help">keeps room for other things on the same disk</span></dd></dl>
+<dl class="fr-limit" data-limit="MAX_AGE_DAYS"><dt><label><input type="checkbox" class="fr-limit-on"> Maximum age:</label></dt>
+  <dd><span class="fr-row fr-limit-val"><input type="number" name="MAX_AGE_DAYS" min="0"> days</span>
+  <span class="fr-help">footage older than this is deleted even when there is room</span></dd></dl>
+<dl><dt>Always keep the last:</dt><dd><span class="fr-row"><input type="number" name="KEEP_DAYS" min="0"> days</span>
+  <span class="fr-help">footage recorded this recently is never deleted, even if a limit is still exceeded (that is a warning instead); 0 = no protection</span></dd></dl>
+
+<div class="fr-section">Schedule and notifications</div>
+<dl><dt>Check:</dt><dd><span class="fr-row"><select id="fr-sched">
+  <option value="*/5 * * * *">Every 5 minutes</option>
+  <option value="*/15 * * * *">Every 15 minutes</option>
+  <option value="*/30 * * * *">Every 30 minutes</option>
+  <option value="0 * * * *">Every hour</option>
+  <option value="0 */6 * * *">Every 6 hours</option>
+  <option value="0 3 * * *">Daily at 03:00</option>
+  <option value="custom">Custom (cron)</option>
+  <option value="disabled">Never (only Check now)</option></select>
+  <input type="text" id="fr-sched-custom" placeholder="*/10 * * * *" spellcheck="false" style="display:none;width:11em"></span>
+  <input type="hidden" name="SCHEDULE">
+  <span class="fr-help">checking is quick when nothing needs deleting; check often if the disk can fill up fast</span></dd></dl>
+<dl><dt>Notifications:</dt><dd><span class="fr-nkinds">
+  <label><input type="checkbox" data-nk="error"> Errors</label>
+  <label><input type="checkbox" data-nk="warning"> Warnings</label>
+  <label><input type="checkbox" data-nk="recovery"> Back to normal</label>
+  <label><input type="checkbox" data-nk="purge"> Purges</label></span>
+  <span class="fr-help">hover over each for what it means, with examples. Where they go is set under Notifications below the jobs</span></dd></dl>
+
+<details class="fr-adv"><summary>Advanced</summary>
+<dl><dt>Headroom:</dt><dd><span class="fr-row"><input type="number" name="HEADROOM_PCT" min="0" max="50"> % below the limit</span>
+  <span class="fr-help">once a size or free-space limit is reached, delete until this far past it, so a purge isn't needed at every check</span></dd></dl>
+<dl><dt>Recording time from:</dt><dd><select name="AGE_FROM">
+  <option value="name">Date and time in the file name, else the folder's date, else modified time</option>
+  <option value="mtime">Modified time only</option></select>
+  <span class="fr-help">decides which footage is oldest. NVRs that upload over the network (UniFi Protect, for one) write
+  files late and out of order, so the time in the name is more accurate</span></dd></dl>
+<dl><dt>Time format in names:</dt><dd><select name="TIME_FORMAT"></select>
+  <span class="fr-help">how the recording time is written in this NVR's file names (or folders). Add your own under
+  Settings, Recording time formats</span></dd></dl>
+<dl><dt>Names it can't read:</dt><dd><select name="UNREAD_NOTIFY">
+  <option value="error">Notify as an error</option><option value="info">Notify as information</option><option value="none">Don't notify</option></select>
+  <span class="fr-help">when a check finds footage whose name the time format can't read (hidden files aside). The job still runs:
+  those files are ordered by a date in their folders, else their modified time. Sent once when it starts, whatever Notifications says</span></dd></dl>
+<dl><dt>Only delete files matching:</dt><dd><textarea name="MATCH_LINES" rows="3" class="fr-wide" spellcheck="false" placeholder="*.mp4&#10;*.jpg"></textarea>
+  <span class="fr-help">one wildcard per line, matched against file names; empty = every file. Other files still count towards the folder size</span></dd></dl>
+<dl><dt>Empty folders:</dt><dd><label><input type="checkbox" name="REMOVE_EMPTY"> Remove folders left empty</label>
+  <span class="fr-help">once they have been empty for an hour; the watched folder itself is always kept</span></dd></dl>
+</details>
+
+<dl><dt>&nbsp;</dt><dd><div class="fr-buttons"><input type="button" id="fr-save" value="Save job"><input type="button" id="fr-cancel" value="Cancel">
+  <span id="fr-saved" class="fr-sub"></span></div></dd></dl>
+</form>
+
+<div class="fr-modal" id="fr-browse" role="dialog" aria-modal="true" aria-labelledby="fr-b-title">
+<div class="fr-dialog">
+  <div class="fr-dlg-head"><h3 id="fr-b-title">Browse</h3><button type="button" class="fr-dlg-x" id="fr-b-x" title="Close (Esc)">&times;</button></div>
+  <div class="fr-dlg-tools">
+    <input type="button" id="fr-b-refresh" value="Refresh" title="List the folder again">
+    <input type="button" id="fr-b-expand" value="Expand all">
+    <input type="button" id="fr-b-collapse" value="Collapse all">
+    <input type="button" id="fr-b-all" value="Select all">
+    <input type="button" id="fr-b-none" value="Select none">
+    <label class="fr-sub">Sort <select id="fr-b-sort"><option value="">Oldest first</option><option value="newest">Newest first</option></select></label>
+    <label class="fr-sub">Show <select id="fr-b-filter"><option value="">All</option><option value="only">Only kept</option><option value="hide">Hide kept</option></select></label>
+    <span class="fr-sub" id="fr-b-info"></span>
+  </div>
+  <div class="fr-dlg-body" id="fr-b-body"></div>
+  <div class="fr-dlg-foot"><span class="fr-grow"><span id="fr-b-sel">Nothing selected</span><button type="button" class="fr-link" id="fr-b-kept" style="display:none" title="Show only the kept files and folders"></button></span>
+    <span id="fr-b-keep-tip"><input type="button" id="fr-b-keep" value="Keep" disabled></span>
+    <span id="fr-b-unkeep-tip"><input type="button" id="fr-b-unkeep" value="Stop keeping" disabled></span>
+    <input type="button" id="fr-b-delete" value="Delete selected" disabled><input type="button" id="fr-b-close" value="Close"></div>
+</div>
+</div>
+
+<div class="fr-modal" id="fr-player" role="dialog" aria-modal="true" aria-labelledby="fr-p-title">
+<div class="fr-dialog">
+  <div class="fr-dlg-head" id="fr-p-head"><div class="fr-ptitle"><h3 id="fr-p-title">Preview</h3><div class="fr-sub" id="fr-p-meta"></div></div>
+    <i class="fa fa-keyboard-o fr-help-ico" title="Keys: Space play/pause, Left/Right skip back/forward, [ ] skip less/more, Home/End start/end, Up/Down speed, N/P next/previous clip, M mute, L loop, F full screen, H hide the controls in full screen, U keep or stop keeping the clip, Delete delete the clip, Esc close"></i>
+    <button type="button" class="fr-dlg-x" id="fr-p-x" title="Close (Esc)">&times;</button></div>
+  <div class="fr-stage" id="fr-p-stage"><video id="fr-p-video" playsinline preload="metadata"></video>
+    <img id="fr-p-img" alt="" style="display:none"><div class="fr-msg" id="fr-p-msg" style="display:none"></div></div>
+  <div class="fr-pbar" id="fr-p-bar"><div class="fr-scrub" id="fr-p-scrub"><span id="fr-p-cur">0:00</span>
+    <div class="fr-track" id="fr-p-track"><div class="fr-buf" id="fr-p-buf"></div><div class="fr-done" id="fr-p-done"></div>
+      <div class="fr-knob" id="fr-p-knob"></div><div class="fr-tip" id="fr-p-tip">0:00</div></div>
+    <span id="fr-p-dur">0:00</span></div>
+  <div class="fr-ctrl"><span class="fr-transport">
+    <button type="button" class="fr-ib" id="fr-p-prev" title="Previous clip (P)"><i class="fa fa-step-backward"></i></button>
+    <button type="button" class="fr-ib" id="fr-p-back" title="Back 5 seconds (Left arrow)"><i class="fa fa-undo"></i><small class="fr-skipn">5</small></button>
+    <button type="button" class="fr-ib fr-main" id="fr-p-play" title="Play or pause (Space)"><i class="fa fa-pause"></i></button>
+    <button type="button" class="fr-ib" id="fr-p-fwd" title="Forward 5 seconds (Right arrow)"><small class="fr-skipn">5</small><i class="fa fa-repeat"></i></button>
+    <button type="button" class="fr-ib" id="fr-p-next" title="Next clip (N)"><i class="fa fa-step-forward"></i></button></span>
+    <span class="fr-extra"><select id="fr-p-skip" title="Skip back and forward by, for this Browse session ([ and ])"></select>
+    <select id="fr-p-speed" title="Playback speed (Up and Down arrows)"></select>
+    <button type="button" class="fr-ib" id="fr-p-auto" title="Play the next clip automatically: off"><i class="fa fa-forward"></i></button>
+    <button type="button" class="fr-ib" id="fr-p-loop" title="Loop this clip (L): off"><i class="fa fa-refresh"></i></button>
+    <button type="button" class="fr-ib" id="fr-p-mute" title="Mute (M)"><i class="fa fa-volume-up"></i></button>
+    <span class="fr-sep"></span>
+    <button type="button" class="fr-ib" id="fr-p-keep" title="Keep it (U)"><i class="fa fa-unlock"></i></button>
+    <button type="button" class="fr-ib fr-danger" id="fr-p-del" title="Delete this clip (Delete)"><i class="fa fa-trash"></i></button>
+    <span class="fr-sep"></span>
+    <button type="button" class="fr-ib" id="fr-p-hide" title="Hide the controls (H); move the mouse or tap to show them"><i class="fa fa-eye-slash"></i></button>
+    <button type="button" class="fr-ib" id="fr-p-full" title="Full screen (F)"><i class="fa fa-expand"></i></button></span>
+  </div></div>
+</div>
+</div>
+
+<div class="fr-tipbox" id="fr-tipbox" role="tooltip"></div>
+<div class="fr-ctx" id="fr-ctx" role="menu"></div>
+<div class="fr-hover" id="fr-hover"><video muted playsinline preload="auto"></video><img alt="" style="display:none">
+  <div class="fr-hover-msg">loading...</div></div>
+
+<div class="fr-section fr-head fr-coll" id="fr-set-head" role="button" tabindex="0" aria-expanded="false" aria-controls="fr-settings"
+  title="Show or hide the settings"><span class="fr-grow"><i class="fa fa-chevron-right fr-chev"></i> Settings</span></div>
+<div id="fr-settings" class="fr-setbody" hidden>
+<div class="fr-section fr-head"><span class="fr-grow">Notifications</span></div>
+<div class="fr-intro">Where notifications go, for all jobs. Each job chooses which kinds it sends (Edit &rarr; Notifications).
+  Email and apps &amp; services themselves are set up in <a href="/Settings/Notifications">Unraid's notification settings</a>.</div>
+<form id="fr-notify" onsubmit="return false">
+<div class="fr-nroute">
+  <label><input type="radio" name="NOTIFY_ROUTE" value="unraid"> Use Unraid's notification settings</label>
+  <label><input type="radio" name="NOTIFY_ROUTE" value="custom"> Choose here</label>
+</div>
+<table class="fr-ngrid">
+  <thead><tr><th></th><th data-tip="browser">Browser</th><th data-tip="email">Email</th><th id="fr-n-agents">Apps &amp; services</th><th></th></tr></thead>
+  <tbody>
+  <tr data-k="NOTIFY_ERROR" data-kind="error"><td>Errors</td><td><input type="checkbox" data-bit="1"></td><td><input type="checkbox" data-bit="2"></td><td><input type="checkbox" data-bit="4"></td><td><input type="button" class="fr-ntest" value="Test"></td></tr>
+  <tr data-k="NOTIFY_WARNING" data-kind="warning"><td>Warnings</td><td><input type="checkbox" data-bit="1"></td><td><input type="checkbox" data-bit="2"></td><td><input type="checkbox" data-bit="4"></td><td><input type="button" class="fr-ntest" value="Test"></td></tr>
+  <tr data-k="NOTIFY_RECOVER" data-kind="recovery"><td>Back to normal</td><td><input type="checkbox" data-bit="1"></td><td><input type="checkbox" data-bit="2"></td><td><input type="checkbox" data-bit="4"></td><td><input type="button" class="fr-ntest" value="Test"></td></tr>
+  <tr data-k="NOTIFY_INFO" data-kind="purge"><td>Purges</td><td><input type="checkbox" data-bit="1"></td><td><input type="checkbox" data-bit="2"></td><td><input type="checkbox" data-bit="4"></td><td><input type="button" class="fr-ntest" value="Test"></td></tr>
+  </tbody></table>
+<div class="fr-sub" id="fr-n-note"></div>
+<div class="fr-nbtns"><input type="button" id="fr-n-apply" value="Apply" disabled><input type="button" id="fr-n-reset" value="Reset" disabled></div>
+</form>
+
+<div class="fr-section fr-head"><span class="fr-grow">Footage preview</span></div>
+<div class="fr-logbar"><label class="fr-loglvl" title="How far the player's back and forward buttons and the Left and Right arrow keys jump, for all jobs. The player can change it for one Browse session."><span class="fr-lbl">Skip back and forward by</span>
+  <select id="fr-skip-default"></select></label></div>
+<div class="fr-logbar"><label class="fr-loglvl" title="Off: a clip opens paused on its first frame (automatic play still plays the next clip when one ends)">
+<span class="fr-lbl">Start playing a clip when it opens</span>
+  <select id="fr-autoplay-default" class="fr-yesno"><option value="1">Yes</option><option value="0">No</option></select></label></div>
+<div class="fr-logbar"><label class="fr-loglvl" title="Whether the player opens with the sound off (M or the speaker button changes it while it is open)">
+<span class="fr-lbl">Start muted</span>
+  <select id="fr-mute-default" class="fr-yesno"><option value="1">Yes</option><option value="0">No</option></select></label></div>
+
+<div class="fr-section fr-head"><span class="fr-grow">Recording time formats</span></div>
+<div class="fr-intro">How the date and time a clip was recorded appear in its file name, so the oldest footage is deleted
+  first. Each job picks one (Edit &rarr; Advanced); UniFi Protect is the default. Add your own for another NVR, or if a
+  format changes: write how the time appears, with <code>{YYYY}</code> year, <code>{MM}</code> or <code>{M}</code> month,
+  <code>{DD}</code> or <code>{D}</code> day (two digits, or one or two), <code>{hh}</code> or <code>{h}</code> hour,
+  <code>{mm}</code> minutes, <code>{ss}</code> seconds, <code>{ap}</code> am/pm and <code>{*}</code> for any other text;
+  the rest is matched as written. Include a <code>/</code> to read it from the folders too, for example
+  <code>{YYYY}/{MM}/{DD}/{hh}</code>.</div>
+<div class="fr-logbar fr-loglvl" title="Test reads the names of this folder's files to show which recording times a format reads; it deletes nothing">
+<span class="fr-lbl">Test formats on the folder</span>
+  <div class="fr-pathbox"><input type="text" id="fr-tf-dir" class="fr-wide" spellcheck="false" autocomplete="off" placeholder="click to browse, or type a path"
+  data-pickfilter="HIDE_FILES_FILTER" data-pickroot="/mnt" data-pickfolders="true"></div></div>
+<table class="fr-tfmt"><thead><tr><th>Name</th><th>Format</th><th>Example</th><th></th></tr></thead><tbody id="fr-tf-rows"></tbody></table>
+<div id="fr-tf-res" class="fr-tf-res" hidden></div><pre id="fr-tf-out" class="fr-sub fr-tf-out" hidden></pre>
+<div class="fr-nbtns"><input type="button" id="fr-tf-add" value="Add format"><input type="button" id="fr-tf-apply" value="Apply" disabled><input type="button" id="fr-tf-reset" value="Reset" disabled></div>
+</div>
+
+<div class="fr-section fr-head"><span class="fr-grow">Log</span><input type="button" id="fr-log-clear" value="Clear log"></div>
+<div class="fr-logbar"><label class="fr-loglvl" title="What goes in the log (and the system log), for all jobs"><span class="fr-lbl">Show</span>
+  <select id="fr-log-level">
+    <option value="errors">Errors</option>
+    <option value="warnings">Errors and warnings</option>
+    <option value="purges">Errors, warnings and purges</option>
+    <option value="all">Everything</option></select></label></div>
+<pre id="fr-log" class="fr-sub">loading...</pre>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var URL_ = '/plugins/nvr-footage-retention/include/exec.php', CSRF = <?= json_encode($frCsrf) ?>;
+  var root = document.getElementById('nvr-footage-retention');
+  var $ = function (s) { return root.querySelector(s); };
+  var form = $('#fr-editor');
+  var state = { jobs: [] }, shown = '', timer = null, editing = null;
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function size(b) {
+    b = +b || 0;
+    var u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'], i = 0;
+    while (b >= 1000 && i < u.length - 1) { b /= 1000; i++; }
+    return (i && b < 100 ? b.toFixed(1) : Math.round(b)) + ' ' + u[i];
+  }
+  function when(t) {
+    if (!t) return 'never';
+    var d = new Date(t * 1000), s = Math.round(Date.now() / 1000 - t), ago;
+    if (s < 90) ago = 'just now';
+    else if (s < 5400) ago = Math.round(s / 60) + ' min ago';
+    else if (s < 129600) ago = Math.round(s / 3600) + ' h ago';
+    else ago = Math.round(s / 86400) + ' days ago';
+    return esc(ago) + ' <span class="fr-sub">(' + esc(d.toLocaleString()) + ')</span>';
+  }
+  function date(t) { return t ? new Date(t * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '-'; }
+  function days(n) { n = Math.round(n * 10) / 10; return (n >= 10 ? Math.round(n) : n) + (n === 1 ? ' day' : ' days'); }
+
+  function api(action, data, get) {
+    var opts = { method: get ? 'GET' : 'POST', credentials: 'same-origin' }, q = new URLSearchParams(data || {});
+    q.set('action', action);
+    if (!get) { q.set('csrf_token', CSRF); opts.body = q; return fetch(URL_, opts).then(parse); }
+    return fetch(URL_ + '?' + q.toString(), opts).then(parse);
+  }
+  function parse(r) { return r.json().catch(function () { return { error: 'bad response (' + r.status + ')' }; }).then(function (j) { if (j.error) throw new Error(j.error); return j; }); }
+
+  var SCHED_TEXT = { 'disabled': 'Not scheduled (Check now only)', '*/5 * * * *': 'Every 5 minutes', '*/15 * * * *': 'Every 15 minutes',
+    '*/30 * * * *': 'Every 30 minutes', '0 * * * *': 'Every hour', '0 */6 * * *': 'Every 6 hours', '0 3 * * *': 'Daily at 03:00' };
+  function schedText(s) { return SCHED_TEXT[s] || ('Cron: ' + s); }
+
+  function limitsText(c) {
+    var l = [];
+    if (+c.SIZE_LIMIT_GB) l.push('folder at most ' + (c.SIZE_LIMIT_GB % 1000 === 0 && +c.SIZE_LIMIT_GB >= 1000 ? (c.SIZE_LIMIT_GB / 1000) + ' TB' : c.SIZE_LIMIT_GB + ' GB'));
+    if (+c.FREE_MIN) l.push('disk at least ' + c.FREE_MIN + (c.FREE_UNIT === 'pct' ? '% free' : ' GB free'));
+    if (+c.MAX_AGE_DAYS) l.push('at most ' + days(+c.MAX_AGE_DAYS) + ' old');
+    return l.length ? l.join(' &middot; ') : '<span class="fr-bad">no limit set</span>';
+  }
+
+  function bar(pct, mark, cls) {
+    pct = Math.max(0, Math.min(100, pct));
+    return '<div class="fr-bar"><div class="' + (cls || '') + '" style="width:' + pct.toFixed(1) + '%"></div>' +
+      (mark != null ? '<span style="left:calc(' + Math.min(100, mark).toFixed(1) + '% - 1px)"></span>' : '') + '</div>';
+  }
+
+  function card(j) {
+    var c = j.cfg, s = j.state, h = [];
+    var pill = j.running ? '<span class="fr-pill fr-warn">running</span>'
+      : j.problem ? '<span class="fr-pill fr-bad">needs attention</span>'
+      : c.ENABLED !== 'yes' ? '<span class="fr-pill fr-sub">paused</span>'
+      : s.LAST_RESULT === 'failed' ? '<span class="fr-pill fr-bad">failed</span>'
+      : s.LAST_RESULT === 'short' ? '<span class="fr-pill fr-warn">over limit</span>'
+      : '<span class="fr-pill fr-ok">active</span>';
+    h.push('<div class="fr-card" data-job="' + esc(j.name) + '"><div class="fr-card-head"><div class="fr-card-title"><b>' + esc(j.name) + '</b>' + pill + '</div>');
+    h.push('<div class="fr-actions"><input type="button" data-act="run" value="Check now"' + (j.running || j.problem ? ' disabled' : '') + '>' +
+      '<input type="button" data-act="preview" value="Preview"' + (j.running || j.problem ? ' disabled' : '') + '>' +
+      '<input type="button" data-act="browse" value="Browse"' + (j.problem || !j.exists ? ' disabled' : '') + '>' +
+      '<input type="button" data-act="edit" value="Edit"><input type="button" data-act="delete" value="Delete"' + (j.running ? ' disabled' : '') + '></div></div>');
+
+    h.push('<div class="fr-grid">');
+    // Folder and limits
+    h.push('<div class="fr-cell"><div class="fr-label">Folder</div><div class="fr-path">' + esc(j.path) + '</div>' +
+      (j.exists ? '' : '<div class="fr-bad">not found</div>') +
+      '<div>' + limitsText(c) + '</div><div class="fr-sub">' + esc(schedText(c.SCHEDULE)) +
+      (+c.KEEP_DAYS ? ', keeps the last ' + days(+c.KEEP_DAYS) : '') +
+      (j.kept ? ', <i class="fa fa-lock fr-keep-ico"></i> ' + j.kept + (j.kept === 1 ? ' item' : ' items') + ' kept' : '') + '</div></div>');
+
+    // Space
+    var bytes = +s.STAT_BYTES || 0, lim = (+c.SIZE_LIMIT_GB || 0) * 1e9, sp = '<div class="fr-cell"><div class="fr-label">Space</div>';
+    if (s.STAT_TIME) {
+      if (lim) {
+        var pct = bytes / lim * 100;
+        sp += '<div>' + size(bytes) + ' of ' + size(lim) + ' <span class="fr-sub">(' + Math.round(pct) + '%)</span></div>' +
+          bar(pct, null, pct >= 100 ? 'fr-over' : pct >= 90 ? 'fr-near' : '');
+      } else sp += '<div>Folder: ' + size(bytes) + ' <span class="fr-sub">in ' + (+s.STAT_FILES).toLocaleString() + ' files</span></div>';
+    } else sp += '<div class="fr-sub">not checked yet</div>';
+    if (j.disk_size) {
+      var used = j.disk_size - j.disk_free, floor = +c.FREE_MIN ? (c.FREE_UNIT === 'pct' ? j.disk_size * c.FREE_MIN / 100 : c.FREE_MIN * 1e9) : 0;
+      var upct = used / j.disk_size * 100, mark = floor ? 100 - floor / j.disk_size * 100 : null;
+      sp += '<div style="margin-top:6px">Disk: ' + size(j.disk_free) + ' free of ' + size(j.disk_size) + '</div>' +
+        bar(upct, mark, floor && j.disk_free < floor ? 'fr-over' : floor && j.disk_free < floor * 1.2 ? 'fr-near' : '') +
+        (floor ? '<div class="fr-sub">keeps at least ' + size(floor) + ' free</div>' : '');
+    }
+    h.push(sp + '</div>');
+
+    // Footage
+    var ft = '<div class="fr-cell"><div class="fr-label">Footage</div>';
+    if (s.STAT_OLDEST) {
+      var span = (+s.STAT_NEWEST - +s.STAT_OLDEST) / 86400, rate = +s.STAT_RATE;
+      ft += '<div><b>' + days(Math.max(span, 0)) + '</b> <span class="fr-sub">' + esc(date(+s.STAT_OLDEST)) + ' &ndash; ' + esc(date(+s.STAT_NEWEST)) + '</span></div>';
+      if (rate > 0) {
+        ft += '<div>about ' + size(rate) + ' a day</div>';
+        // How many days of footage the limits leave room for, at the current rate.
+        var room = [];
+        if (lim) room.push(lim * (1 - (+c.HEADROOM_PCT || 0) / 100));
+        if (+c.FREE_MIN && j.disk_size) room.push(bytes + j.disk_free - floor);
+        var fit = room.length ? Math.min.apply(null, room) / rate : 0;
+        if (+c.MAX_AGE_DAYS && (!fit || fit > +c.MAX_AGE_DAYS)) fit = +c.MAX_AGE_DAYS;
+        if (fit > 0) ft += '<div class="fr-sub">room for about ' + days(fit) + ' at this rate</div>';
+      }
+      if (c.AGE_FROM === 'name' && +s.STAT_UNREAD > 0) ft += '<div class="fr-warn" title="Their recording time is taken from a date in their folders, else their modified time. Test the time format under Settings, Recording time formats">' +
+        (+s.STAT_UNREAD).toLocaleString() + ' file(s) with names the time format can\'t read</div>';
+    } else ft += '<div class="fr-sub">' + (s.STAT_TIME ? 'no footage' : 'not checked yet') + '</div>';
+    h.push(ft + '</div>');
+
+    // Last check
+    var res = s.LAST_RESULT === 'ok' ? '<span class="fr-ok">OK</span>' : s.LAST_RESULT === 'short' ? '<span class="fr-warn">Over limit</span>'
+      : s.LAST_RESULT === 'failed' ? '<span class="fr-bad">Failed</span>' : '';
+    h.push('<div class="fr-cell"><div class="fr-label">Last check</div><div>' + when(+s.LAST_RUN) + '</div>' +
+      (res ? '<div>' + res + ' <span class="fr-sub">' + esc(s.LAST_SUMMARY) + '</span></div>' : '') +
+      (s.LAST_PURGE ? '<div style="margin-top:6px"><span class="fr-label">Last purge</span><div>' + when(+s.LAST_PURGE) + '</div><div class="fr-sub">' + esc(s.LAST_PURGE_SUMMARY) + '</div></div>' : '') +
+      '</div>');
+    h.push('</div>');
+    if (j.problem) h.push('<div class="fr-problem fr-bad">' + esc(j.problem.charAt(0).toUpperCase() + j.problem.slice(1)) + '. Edit the job to fix it.</div>');
+    h.push('</div>');
+    return h.join('');
+  }
+
+  function render() {
+    var el = $('#fr-jobs');
+    el.innerHTML = state.jobs.length ? state.jobs.map(card).join('')
+      : '<div class="fr-sub">No jobs yet. Add one to start keeping a folder of recordings within limits.</div>';
+    $('#fr-log').innerHTML = state.log ? state.log.split('\n').map(function (l) {
+      var c = /\] error: /.test(l) ? 'fr-bad' : /\] warning: /.test(l) ? 'fr-warn' : '';
+      return c ? '<span class="' + c + '">' + esc(l) + '</span>' : esc(l);
+    }).join('\n') : '(empty)';
+    $('#fr-array').style.display = state.array === false ? '' : 'none';
+    if (state.settings && document.activeElement !== $('#fr-log-level')) $('#fr-log-level').value = state.settings.LOG_LEVEL;
+    if (state.settings && document.activeElement !== $('#fr-autoplay-default')) $('#fr-autoplay-default').value = state.settings.PREVIEW_AUTOPLAY === '0' ? '0' : '1';
+    if (state.settings && document.activeElement !== $('#fr-mute-default')) $('#fr-mute-default').value = state.settings.PREVIEW_MUTE === '0' ? '0' : '1';
+    if (state.settings && document.activeElement !== $('#fr-skip-default')) { skipOptions($('#fr-skip-default'), [skipDefault()], ' seconds'); $('#fr-skip-default').value = skipDefault(); }
+    if (!notifyDirty) drawNotify();
+    if (!tfDirty) drawFormats();
+    showOutput();
+  }
+
+  function showOutput() {
+    var j = state.jobs.filter(function (x) { return x.name === shown; })[0];
+    var pre = $('#fr-output'), head = $('#fr-out-head');
+    if (!j || !j.out) { pre.style.display = head.style.display = 'none'; return; }
+    head.style.display = ''; pre.style.display = '';
+    $('#fr-out-title').textContent = (j.out_mode === 'preview' ? 'Preview' : 'Check') + ' of ' + j.name + (j.running ? ' (running...)' : '');
+    $('#fr-out-all').style.display = j.out_mode === 'preview' && /\.\.\. and \d+ more/.test(j.out) && !j.running ? '' : 'none';
+    pre.textContent = j.out;
+  }
+
+  function refresh() {
+    return api('status', {}, true).then(function (d) {
+      state = d; render();
+      clearTimeout(timer);
+      timer = setTimeout(refresh, d.jobs.some(function (j) { return j.running; }) ? 2000 : 30000);
+    }).catch(function (e) { $('#fr-jobs').innerHTML = '<div class="fr-bad">' + esc(e.message) + '</div>'; });
+  }
+
+  function start(job, mode) {
+    shown = job;
+    api('start', { JOB: job, MODE: mode }).then(refresh).catch(function (e) { alertBox(e.message); });
+  }
+  function alertBox(msg) { if (window.swal) swal({ title: 'NVR Footage Retention', text: msg, type: 'error' }); else window.alert(msg); }
+
+  $('#fr-jobs').addEventListener('click', function (ev) {
+    var b = ev.target.closest('input[data-act]'); if (!b) return;
+    var job = b.closest('.fr-card').getAttribute('data-job'), act = b.getAttribute('data-act');
+    if (act === 'preview') start(job, 'preview');
+    else if (act === 'run') start(job, 'run');
+    else if (act === 'browse') openBrowse(job);
+    else if (act === 'edit') openEditor(state.jobs.filter(function (j) { return j.name === job; })[0]);
+    else if (act === 'delete') {
+      var go = function () { api('delete-job', { JOB: job }).then(function () { if (editing === job) closeEditor(); refresh(); }).catch(function (e) { alertBox(e.message); }); };
+      var msg = 'Delete the job ' + job + '? Its settings are removed; the footage itself is not touched.';
+      if (window.swal) swal({ title: 'Delete job?', text: msg, type: 'warning', showCancelButton: true, confirmButtonText: 'Delete' }, function (ok) { if (ok) go(); });
+      else if (window.confirm(msg)) go();
+    }
+  });
+  $('#fr-out-hide').onclick = function () { shown = ''; showOutput(); };
+  $('#fr-out-all').onclick = function () { if (shown) start(shown, 'preview-all'); };
+  // ---------------------------------------------------------------- notification tooltips
+  // One text per kind and channel, with examples, used by the job editor's checkboxes and the delivery grid.
+  var TIPS = {
+    error: 'Errors: a check couldn\'t do its job.\n' +
+      'Examples:\n' +
+      '\u2022 the folder is missing, or its disk isn\'t mounted\n' +
+      '\u2022 the job\'s settings are invalid\n' +
+      '\u2022 files couldn\'t be deleted (permissions, a read-only disk)\n' +
+      '\u2022 a check crashed, or has been running for hours\n' +
+      'Sent once when it starts, e.g. "NVR Footage Retention: cameras failed".',
+    warning: 'Warnings: a limit is reached, but everything left to delete is protected, so the folder stays over it.\n' +
+      'Examples:\n' +
+      '\u2022 the size limit is 500 GB, but the last day (Always keep the last 1 day) is 520 GB on its own\n' +
+      '\u2022 the disk is under its free-space minimum and the only files left are still being written\n' +
+      'Sent once when it starts: "NVR Footage Retention: cameras is over its limits".',
+    recovery: 'Back to normal: an error or warning has cleared.\n' +
+      'Example: after "cameras failed" because the folder was missing, the next good check sends ' +
+      '"NVR Footage Retention: cameras is within its limits again".',
+    purge: 'Purges: a check deleted old footage.\n' +
+      'Example: "NVR Footage Retention: cameras purged old footage" - deleted 42 file(s), 18.3GB ' +
+      '(folder size 512.0GB is over the 500.0GB limit).\n' +
+      'With a busy camera this can be several a day.',
+    browser: 'Browser: a pop-up in the Unraid webGUI, and an entry under its notifications (the bell).',
+    email: 'Email: sent to Unraid\'s email recipients.\n' +
+      'Example: an email titled "NVR Footage Retention: cameras failed".\nThe mail server is set up in Unraid\'s notification settings.',
+    keep: 'Keep: no purge deletes what you keep, whatever the limits say.\n' +
+      '\u2022 a kept folder covers everything in it, including recordings written to it later\n' +
+      '\u2022 kept items can\'t be deleted by hand either: stop keeping them first\n' +
+      '\u2022 they still count towards the folder size; if a limit could only be met by deleting them, the check warns instead\n' +
+      'Example: keep the clips of a break-in so they outlive the maximum age.',
+    unkeep: 'Stop keeping: purges may delete it again, oldest first as usual.\n' +
+      'If it is older than the limits allow, the next check deletes it.',
+    agents: 'Apps & services: Unraid\'s notification agents, e.g. Discord, Slack, Telegram, Pushover, ntfy or Gotify - ' +
+      'whichever are enabled in Unraid\'s notification settings.'
+  };
+  // The page's own tooltip, not the browser's: that one waits a second or more before showing.
+  var TIP_MS = 150, tipbox = $('#fr-tipbox'), tipTimer = null, tipEl = null;
+  function tip(el, key) { el.setAttribute('data-tipped', ''); el._tip = TIPS[key]; }
+  function tipText(el) { return el._tip || el.getAttribute('data-tip-text') || ''; }   // set in code, or in the HTML
+  function showTip(el) {
+    tipbox.textContent = tipText(el); tipbox.style.display = 'block';
+    var r = el.getBoundingClientRect(), w = tipbox.offsetWidth, h = tipbox.offsetHeight;
+    var x = Math.min(window.innerWidth - w - 8, Math.max(8, r.left));
+    var y = r.bottom + 6 + h > window.innerHeight ? r.top - h - 6 : r.bottom + 6;
+    tipbox.style.left = x + 'px'; tipbox.style.top = Math.max(8, y) + 'px';
+  }
+  function hideTip() { clearTimeout(tipTimer); tipTimer = null; tipEl = null; tipbox.style.display = 'none'; }
+  root.addEventListener('mouseover', function (ev) {
+    var el = ev.target.closest && ev.target.closest('[data-tipped], [data-tip-text]');
+    if (el === tipEl) return;
+    hideTip();
+    if (!el || !tipText(el)) return;
+    tipEl = el;
+    // Moving straight from one tooltip to the next shows it at once.
+    tipTimer = setTimeout(function () { if (tipEl === el) showTip(el); }, tipbox._recent && Date.now() - tipbox._recent < 400 ? 0 : TIP_MS);
+  });
+  root.addEventListener('mouseout', function (ev) {
+    if (tipEl && !tipEl.contains(ev.relatedTarget)) { if (tipbox.style.display === 'block') tipbox._recent = Date.now(); hideTip(); }
+  });
+  window.addEventListener('scroll', hideTip, true);
+  root.querySelectorAll('[data-nk]').forEach(function (cb) { tip(cb.parentNode, cb.getAttribute('data-nk')); });
+  tip($('#fr-b-keep-tip'), 'keep'); tip($('#fr-b-unkeep-tip'), 'unkeep');
+  root.querySelectorAll('#fr-notify tbody tr').forEach(function (tr) { tip(tr.cells[0], tr.getAttribute('data-kind')); });
+  root.querySelectorAll('#fr-notify th[data-tip]').forEach(function (th) { tip(th, th.getAttribute('data-tip')); });
+  tip($('#fr-n-agents'), 'agents');
+
+  // ---------------------------------------------------------------- notification delivery
+  var nform = $('#fr-notify'), notifyDirty = false;
+  function nrows() { return Array.prototype.slice.call(nform.querySelectorAll('tbody tr')); }
+  function nroute() { var r = nform.querySelector('input[name=NOTIFY_ROUTE]:checked'); return r ? r.value : 'unraid'; }
+  // With Unraid's settings the grid shows what Unraid will do, read-only; with Choose here, the plugin's own choice.
+  function drawGrid() {
+    var custom = nroute() === 'custom', u = state.unraid_notify || {}, g = state.settings || {};
+    nrows().forEach(function (tr) {
+      var mask = custom ? (tr._mask != null ? tr._mask : +g[tr.getAttribute('data-k')]) : (u[tr.getAttribute('data-kind')] || 0);
+      tr.querySelectorAll('input[type=checkbox]').forEach(function (cb) {
+        cb.checked = (mask & +cb.getAttribute('data-bit')) !== 0; cb.disabled = !custom;
+      });
+    });
+    nform.querySelector('.fr-ngrid').classList.toggle('fr-off', !custom);
+    var notes = [];
+    if (!u.email) notes.push('Email isn\'t set up in Unraid (no recipients), so nothing is emailed.');
+    if (u.agents && !u.agents.length) notes.push('No apps or services (Unraid\'s notification agents) are set up in Unraid, so nothing is sent there.');
+    $('#fr-n-note').textContent = notes.join(' ');
+    $('#fr-n-agents')._tip = TIPS.agents + '\n' + (u.agents && u.agents.length ? 'Enabled now: ' + u.agents.join(', ') + '.' : 'None is enabled now.');
+  }
+  function drawNotify() {
+    var g = state.settings || {};
+    nrows().forEach(function (tr) { tr._mask = null; });
+    nform.querySelectorAll('input[name=NOTIFY_ROUTE]').forEach(function (r) { r.checked = r.value === (g.NOTIFY_ROUTE || 'unraid'); });
+    drawGrid();
+  }
+  function setDirty(d) { notifyDirty = d; $('#fr-n-apply').disabled = $('#fr-n-reset').disabled = !d; }
+  nform.addEventListener('change', function (ev) {
+    if (ev.target.type === 'checkbox') {
+      var tr = ev.target.closest('tr'), m = 0;
+      tr.querySelectorAll('input[type=checkbox]').forEach(function (cb) { if (cb.checked) m |= +cb.getAttribute('data-bit'); });
+      tr._mask = m;
+    }
+    if (ev.target.name === 'NOTIFY_ROUTE') drawGrid();
+    setDirty(true);
+  });
+  function notifyData() {
+    var d = { NOTIFY_ROUTE: nroute() };
+    if (d.NOTIFY_ROUTE === 'custom') nrows().forEach(function (tr) {
+      var m = 0; tr.querySelectorAll('input[type=checkbox]').forEach(function (cb) { if (cb.checked) m |= +cb.getAttribute('data-bit'); });
+      d[tr.getAttribute('data-k')] = String(m);
+    });
+    return d;
+  }
+  function applyNotify() {
+    return api('save-settings', notifyData()).then(function () { setDirty(false); return refresh(); });
+  }
+  $('#fr-n-apply').onclick = function () { applyNotify().catch(function (e) { alertBox(e.message); }); };
+  $('#fr-n-reset').onclick = function () { setDirty(false); drawNotify(); };
+  nform.querySelectorAll('.fr-ntest').forEach(function (b) {
+    b.onclick = function () {
+      var kind = b.closest('tr').getAttribute('data-kind');
+      // Test what's on screen: apply unsaved changes first.
+      (notifyDirty ? applyNotify() : Promise.resolve()).then(function () { return api('notify-test', { KIND: kind }); }).then(function () {
+        b.value = 'Sent'; setTimeout(function () { b.value = 'Test'; }, 2500);
+      }).catch(function (e) { alertBox(e.message); });
+    };
+  });
+
+  $('#fr-log-clear').onclick = function () { api('clear-log').then(refresh); };
+  // Recording time formats: the built-in ones (read only) and the user's own (editable; Apply saves them all).
+  var tfDirty = false, tfRows = $('#fr-tf-rows');
+  function tfSample(fmt) {   // the format filled in with 2 Dec 2026, 8:22:57 pm
+    var ap = fmt.indexOf('{ap}') >= 0, v = { YYYY: '2026', MM: '12', M: '12', DD: '02', D: '2', hh: '20', h: ap ? '8' : '20', mm: '22', ss: '57', ap: 'pm', '*': 'Front Door ' };
+    return fmt.replace(/\{(YYYY|MM|M|DD|D|hh|h|mm|ss|ap|\*)\}/g, function (_, t) { return v[t]; });
+  }
+  function tfRow(x) {
+    if (x.builtin) return '<tr><td>' + esc(x.label) + '</td><td>' + (x.format ? '<code>' + esc(x.format) + '</code>' : '<span class="fr-sub">any of the formats above (and similar)</span>') +
+      '</td><td class="fr-ex">' + (x.format ? esc(tfSample(x.format)) : '') + '</td><td><input type="button" class="fr-tf-test" value="Test" data-fmt="' +
+      esc(x.format) + '"><span class="fr-sub">built in</span></td></tr>';
+    return '<tr class="fr-tf-own"><td><input type="text" class="fr-tf-name" maxlength="40" placeholder="name" value="' + esc(x.id) + '"></td>' +
+      '<td><input type="text" class="fr-tf-fmt" maxlength="120" spellcheck="false" placeholder="{YYYY}{MM}{DD}-{hh}{mm}{ss}" value="' + esc(x.format) + '"></td>' +
+      '<td class="fr-ex">' + esc(tfSample(x.format)) + '</td><td><input type="button" class="fr-tf-test" value="Test"><input type="button" class="fr-tf-del" value="Remove"></td></tr>';
+  }
+  function drawFormats() {
+    tfRows.innerHTML = (state.formats || []).map(tfRow).join('');
+  }
+  function tfSetDirty(d) { tfDirty = d; $('#fr-tf-apply').disabled = $('#fr-tf-reset').disabled = !d; }
+  tfRows.addEventListener('input', function (ev) {
+    var tr = ev.target.closest('tr'); if (ev.target.classList.contains('fr-tf-fmt')) tr.querySelector('.fr-ex').textContent = tfSample(ev.target.value);
+    tfSetDirty(true);
+  });
+  tfRows.addEventListener('click', function (ev) {
+    var t = ev.target;
+    if (t.classList.contains('fr-tf-del')) { t.closest('tr').remove(); tfSetDirty(true); return; }
+    if (!t.classList.contains('fr-tf-test')) return;
+    // Test: the row's format as it stands (an own format needn't be applied first) on the folder above.
+    var tr = t.closest('tr'), own = tr.querySelector('.fr-tf-fmt'), fmt = own ? own.value.trim() : t.getAttribute('data-fmt');
+    var dir = $('#fr-tf-dir').value.trim(), out = $('#fr-tf-out');
+    if (!dir) { alertBox('Enter the folder to test on (a job\'s folder, say).'); return; }
+    if (own && !fmt) { alertBox('Write the format first.'); return; }
+    var res = $('#fr-tf-res'), name = tr.querySelector('.fr-tf-name') ? tr.querySelector('.fr-tf-name').value.trim() || 'your format' : tr.cells[0].textContent;
+    out.hidden = false; res.hidden = true; out.textContent = 'Reading ' + dir + ' ...';
+    // Any built-in format also tests each built-in one, so their buttons show which of them read the folder.
+    var each = fmt ? [] : Array.prototype.filter.call(tfRows.querySelectorAll('input.fr-tf-test[data-fmt]'), function (x) { return x !== t && x.getAttribute('data-fmt'); });
+    each.forEach(function (x) { tfRun(x, dir, x.getAttribute('data-fmt')); });
+    tfRun(t, dir, fmt).then(function (r) {
+      if (r.verdict) {
+        res.hidden = false;
+        res.innerHTML = '<span class="fr-pill ' + (r.verdict === 'PASSED' ? 'fr-ok' : 'fr-bad') + '">' + tfWord(r.verdict) + '</span>' +
+          esc(name) + ' on ' + esc(dir) + ': ' + esc(r.summary);
+      }
+      out.textContent = (fmt ? 'Format ' + fmt : 'Any built-in format') + '\n' + r.rest.replace(/^\n+/, '\n');
+    });
+  });
+  function tfWord(v) { return v === 'PASSED' ? 'Passed' : 'Failed'; }
+  // One test: the button says Testing... while the folder is read, then Passed or Failed for 3 seconds. Resolves to
+  // { verdict: PASSED|FAILED|'', summary, rest } (the script's first line is "PASSED: ..." or "FAILED: ...").
+  function tfRun(btn, dir, fmt) {
+    clearTimeout(btn._frT); btn.classList.remove('fr-tf-pass', 'fr-tf-fail'); btn.disabled = true; btn.value = 'Testing...';
+    function done(v) {
+      btn.disabled = false; btn.value = tfWord(v);
+      btn.classList.add(v === 'PASSED' ? 'fr-tf-pass' : 'fr-tf-fail');
+      btn._frT = setTimeout(function () { btn.value = 'Test'; btn.classList.remove('fr-tf-pass', 'fr-tf-fail'); }, 3000);
+    }
+    return api('test-format', { PATH: dir, FORMAT: fmt }, true).then(function (r) {
+      var lines = (r.output || '').split('\n'), m = /^(PASSED|FAILED): (.*)$/.exec(lines[0] || '');
+      if (m) lines.shift();
+      done(m ? m[1] : 'FAILED');
+      return { verdict: m ? m[1] : '', summary: m ? m[2] : '', rest: lines.join('\n') || '(no output)' };
+    }).catch(function (e) { done('FAILED'); return { verdict: '', summary: '', rest: e.message }; });
+  }
+  $('#fr-tf-add').onclick = function () {
+    tfRows.insertAdjacentHTML('beforeend', tfRow({ id: '', format: '', builtin: false }));
+    tfRows.lastElementChild.querySelector('input').focus(); tfSetDirty(true);
+  };
+  $('#fr-tf-reset').onclick = function () { tfSetDirty(false); drawFormats(); };
+  $('#fr-tf-apply').onclick = function () {
+    var list = Array.prototype.map.call(tfRows.querySelectorAll('tr.fr-tf-own'), function (tr) {
+      return { name: tr.querySelector('.fr-tf-name').value.trim(), format: tr.querySelector('.fr-tf-fmt').value.trim() };
+    });
+    api('save-formats', { FORMATS: JSON.stringify(list) }).then(function () { tfSetDirty(false); return refresh(); }).catch(function (e) { alertBox(e.message); });
+  };
+
+  // Settings: folded or not, remembered in this browser (collapsed until opened once).
+  var setHead = $('#fr-set-head'), setBody = $('#fr-settings');
+  function showSettings(on) {
+    setBody.hidden = !on; setHead.setAttribute('aria-expanded', on ? 'true' : 'false');
+    try { localStorage.setItem('nvr-fr-settings-open', on ? '1' : '0'); } catch (e) {}
+  }
+  setHead.onclick = function () { showSettings(setBody.hidden); };
+  setHead.onkeydown = function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); showSettings(setBody.hidden); } };
+  try { if (localStorage.getItem('nvr-fr-settings-open') === '1') showSettings(true); } catch (e) {}
+  $('#fr-mute-default').onchange = function () {
+    api('save-settings', { PREVIEW_MUTE: this.value }).then(refresh).catch(function (e) { alertBox(e.message); });
+  };
+  $('#fr-autoplay-default').onchange = function () {
+    api('save-settings', { PREVIEW_AUTOPLAY: this.value }).then(refresh).catch(function (e) { alertBox(e.message); });
+  };
+  $('#fr-skip-default').onchange = function () {
+    api('save-settings', { PREVIEW_SKIP: this.value }).then(refresh).catch(function (e) { alertBox(e.message); });
+  };
+  $('#fr-log-level').onchange = function () {
+    api('save-settings', { LOG_LEVEL: this.value }).then(refresh).catch(function (e) { alertBox(e.message); });
+  };
+
+  // ---------------------------------------------------------------- editor
+  function f(n) { return form.elements[n]; }
+
+  // The folder box uses Unraid's own folder browser (jquery.filetree.js), as the Docker template editor does for
+  // paths. A path /mnt/<disk or pool>/<folder> is stored as DISK and FOLDER.
+  function splitPath(v) {
+    var m = String(v).trim().replace(/\/+$/, '').match(/^\/mnt\/([^\/]+)\/(.+)$/);
+    return m ? { disk: m[1], folder: m[2] } : null;
+  }
+  function folderHelp() {
+    var v = $('#fr-path').value.trim(), p = splitPath(v);
+    $('#fr-folder-help').innerHTML = !v ? 'the folder the recordings are written to: click to browse, or type a path. UniFi Protect ' +
+        'writes into a folder named <b>UniFi</b> inside the share you point it at, so choose that folder'
+      : p ? 'free space is measured on <b>' + esc(p.disk) + '</b>'
+      : '<span class="fr-bad">must be a folder inside a disk or pool: /mnt/&lt;disk or pool&gt;/&lt;folder&gt;</span>';
+  }
+  if (window.jQuery && jQuery.fn.fileTreeAttach) jQuery('#fr-path, #fr-tf-dir').fileTreeAttach();
+
+  function limitRows() {
+    root.querySelectorAll('.fr-limit').forEach(function (row) {
+      var on = row.querySelector('.fr-limit-on').checked;
+      row.classList.toggle('fr-off', !on);
+      row.querySelectorAll('.fr-limit-val input, .fr-limit-val select').forEach(function (i) { i.disabled = !on; });
+    });
+  }
+  function schedRow() { $('#fr-sched-custom').style.display = $('#fr-sched').value === 'custom' ? '' : 'none'; }
+
+  function openEditor(j) {
+    var c = j ? j.cfg : { ENABLED: 'yes', DISK: '', FOLDER: '', SIZE_LIMIT_GB: '0', FREE_MIN: '0', FREE_UNIT: 'pct', MAX_AGE_DAYS: '0',
+      KEEP_DAYS: '1', HEADROOM_PCT: '5', AGE_FROM: 'name', TIME_FORMAT: 'unifi', UNREAD_NOTIFY: 'error', MATCH: '', REMOVE_EMPTY: 'yes', SCHEDULE: '*/15 * * * *', JOB_NOTIFY: 'error,warning' };
+    editing = j ? j.name : null;
+    $('#fr-editor-title').textContent = j ? 'Edit job ' + j.name : 'Add job';
+    f('NEW').value = j ? '0' : '1';
+    f('JOB').value = j ? j.name : ''; f('JOB').disabled = !!j;
+    f('ENABLED').value = c.ENABLED;
+    $('#fr-path').value = c.DISK && c.FOLDER ? '/mnt/' + c.DISK + '/' + c.FOLDER : '';
+    // Limits: a ticked box with its value; unticked keeps a sensible value ready for when it is ticked.
+    var gb = +c.SIZE_LIMIT_GB, tb = gb >= 1000 && gb % 100 === 0;
+    $('#fr-size-unit').value = tb ? '1000' : '1';
+    $('#fr-size-num').value = gb ? (tb ? gb / 1000 : gb) : '';
+    f('FREE_MIN').value = +c.FREE_MIN || 10; f('FREE_UNIT').value = +c.FREE_MIN ? c.FREE_UNIT : 'pct';
+    f('MAX_AGE_DAYS').value = +c.MAX_AGE_DAYS || 30;
+    root.querySelector('[data-limit=SIZE_LIMIT_GB] .fr-limit-on').checked = gb > 0;
+    root.querySelector('[data-limit=FREE_MIN] .fr-limit-on').checked = +c.FREE_MIN > 0;
+    root.querySelector('[data-limit=MAX_AGE_DAYS] .fr-limit-on').checked = +c.MAX_AGE_DAYS > 0;
+    f('KEEP_DAYS').value = c.KEEP_DAYS;
+    var preset = SCHED_TEXT.hasOwnProperty(c.SCHEDULE);
+    $('#fr-sched').value = preset ? c.SCHEDULE : 'custom';
+    $('#fr-sched-custom').value = preset ? '' : c.SCHEDULE;
+    var nk = { errors: 'error', warnings: 'error,warning', all: 'error,warning,recovery,purge', none: '' }, kinds = (nk.hasOwnProperty(c.JOB_NOTIFY) ? nk[c.JOB_NOTIFY] : c.JOB_NOTIFY).split(',');
+    form.querySelectorAll('[data-nk]').forEach(function (cb) { cb.checked = kinds.indexOf(cb.getAttribute('data-nk')) >= 0; });
+    f('HEADROOM_PCT').value = c.HEADROOM_PCT;
+    f('AGE_FROM').value = c.AGE_FROM;
+    fillFormats(c.TIME_FORMAT || 'unifi'); f('UNREAD_NOTIFY').value = c.UNREAD_NOTIFY || 'error'; timeFormatRow();
+    f('MATCH_LINES').value = c.MATCH ? c.MATCH.split(';').join('\n') : '';
+    f('REMOVE_EMPTY').checked = c.REMOVE_EMPTY === 'yes';
+    // Open Advanced when it holds something other than the defaults, so nothing is hidden that matters.
+    form.querySelector('details.fr-adv').open = !!(c.MATCH || c.AGE_FROM !== 'name' || (c.TIME_FORMAT && c.TIME_FORMAT !== 'unifi') || (c.UNREAD_NOTIFY && c.UNREAD_NOTIFY !== 'error') || c.HEADROOM_PCT !== '5' || c.REMOVE_EMPTY !== 'yes');
+    $('#fr-saved').textContent = '';
+    limitRows(); schedRow(); folderHelp();
+    form.style.display = 'block';
+    form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  // The editor's format menu: every format, the job's own selected (kept even if it is gone, so saving says so).
+  function fillFormats(sel) {
+    var list = state.formats || [], h = list.map(function (x) {
+      return '<option value="' + esc(x.id) + '">' + esc(x.label) + (x.format ? ' (' + esc(x.format) + ')' : '') + '</option>';
+    });
+    if (!list.some(function (x) { return x.id === sel; })) h.push('<option value="' + esc(sel) + '">' + esc(sel) + ' (no longer exists)</option>');
+    f('TIME_FORMAT').innerHTML = h.join(''); f('TIME_FORMAT').value = sel;
+  }
+  // The time format only applies when the time is read from names.
+  function timeFormatRow() { f('TIME_FORMAT').disabled = f('UNREAD_NOTIFY').disabled = f('AGE_FROM').value !== 'name'; }
+  f('AGE_FROM').addEventListener('change', timeFormatRow);
+  function closeEditor() { form.style.display = 'none'; editing = null; }
+
+  $('#fr-add').onclick = function () { openEditor(null); };
+  $('#fr-cancel').onclick = closeEditor;
+  if (window.jQuery) jQuery('#fr-path').on('input change', folderHelp);   // the folder browser sets it with jQuery's change()
+  else $('#fr-path').addEventListener('input', folderHelp);
+  $('#fr-sched').onchange = schedRow;
+  root.querySelectorAll('.fr-limit-on').forEach(function (cb) { cb.onchange = limitRows; });
+
+  $('#fr-save').onclick = function () {
+    var on = function (k) { return root.querySelector('[data-limit=' + k + '] .fr-limit-on').checked; };
+    var sizeGb = on('SIZE_LIMIT_GB') ? Math.round((parseFloat($('#fr-size-num').value) || 0) * +$('#fr-size-unit').value) : 0;
+    var sched = $('#fr-sched').value === 'custom' ? $('#fr-sched-custom').value.trim() : $('#fr-sched').value;
+    var path = splitPath($('#fr-path').value);
+    if (!path) { $('#fr-saved').innerHTML = '<span class="fr-bad">Choose the folder: /mnt/&lt;disk or pool&gt;/&lt;folder&gt;</span>'; return; }
+    if (on('SIZE_LIMIT_GB') && !sizeGb) { $('#fr-saved').innerHTML = '<span class="fr-bad">Enter a folder size, or untick it</span>'; return; }
+    var data = {
+      NEW: f('NEW').value, JOB: f('JOB').value.trim(), ENABLED: f('ENABLED').value, DISK: path.disk, FOLDER: path.folder,
+      SIZE_LIMIT_GB: String(sizeGb),
+      FREE_MIN: on('FREE_MIN') ? String(parseInt(f('FREE_MIN').value, 10) || 0) : '0', FREE_UNIT: f('FREE_UNIT').value,
+      MAX_AGE_DAYS: on('MAX_AGE_DAYS') ? String(parseInt(f('MAX_AGE_DAYS').value, 10) || 0) : '0',
+      KEEP_DAYS: String(parseInt(f('KEEP_DAYS').value, 10) || 0), SCHEDULE: sched, JOB_NOTIFY: Array.prototype.filter.call(form.querySelectorAll('[data-nk]'), function (cb) { return cb.checked; })
+        .map(function (cb) { return cb.getAttribute('data-nk'); }).join(',') || 'none',
+      HEADROOM_PCT: String(parseInt(f('HEADROOM_PCT').value, 10) || 0), AGE_FROM: f('AGE_FROM').value, TIME_FORMAT: f('TIME_FORMAT').value, UNREAD_NOTIFY: f('UNREAD_NOTIFY').value,
+      MATCH_LINES: f('MATCH_LINES').value, REMOVE_EMPTY: f('REMOVE_EMPTY').checked ? 'yes' : 'no'
+    };
+    $('#fr-saved').textContent = 'saving...';
+    api('save-job', data).then(function (r) {
+      closeEditor();
+      return refresh().then(function () {
+        if (r.warning) alertBox('Saved, but: ' + r.warning);
+        else if (data.NEW === '1') start(data.JOB, 'preview');   // show a new job's effect straight away, deleting nothing
+      });
+    }).catch(function (e) { $('#fr-saved').innerHTML = '<span class="fr-bad">' + esc(e.message) + '</span>'; });
+  };
+
+  // ---------------------------------------------------------------- browse: the job's folder as a tree, to delete by hand
+  // Each level is loaded when its folder is opened, from the job's last scan (action=tree). Ticking a folder selects it
+  // and everything in it. Unticking something inside a selected folder unselects just the folder: everything else in it
+  // stays selected. Unselecting a folder unselects everything under it; a folder with only some of its contents
+  // selected shows a part-ticked box, and clicking it does that.
+  // Keep marks the selection as kept: no purge deletes it (a lock on the row; faded on what a kept folder covers).
+  var B = { job: '', sel: {}, info: {}, keep: [], undo: {}, undoAll: {} };   // sel: path -> true; info: path -> { bytes, files, dir, kept, holds }; keep: the kept list
+  var bmodal = $('#fr-browse'), bbody = $('#fr-b-body'), sortSel = $('#fr-b-sort');
+  function dtime(t) { return t ? new Date(t * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; }
+  function under(path, dir) { return path.length > dir.length && path.slice(0, dir.length + 1) === dir + '/'; }
+  function selectedBy(path) { return Object.keys(B.sel).some(function (d) { return under(path, d); }); }
+  function selectedUnder(path) { return Object.keys(B.sel).some(function (q) { return under(q, path); }); }
+
+  function files(n) { return n.toLocaleString() + (n === 1 ? ' file' : ' files'); }
+  // What is kept inside a folder, from the kept list (a kept folder counts what is in it): the lock, how many kept
+  // items, and their size.
+  function holdsBadge(path, n) {
+    var f = 0, b = 0;
+    B.keep.forEach(function (k) { if (under(k.path, path)) { f += k.files; b += k.bytes; } });
+    var tip = 'Kept inside: ' + files(f) + (n !== f ? ' (' + n + ' kept ' + (n === 1 ? 'item' : 'items') + ')' : '') + '. No purge deletes them.';
+    return '<span class="fr-holds" data-tip-text="' + esc(tip) + '"><i class="fa fa-lock"></i> ' + n + ' &middot; ' + size(b) + '</span> ';
+  }
+
+  function nodeHtml(path, name, dir, x) {
+    var on = !!B.sel[path], inherited = selectedBy(path);
+    B.info[path] = { bytes: x.bytes, files: dir ? x.files : 1, dir: dir, kept: !!x.kept, holds: x.holds || 0 };
+    var own = isKept(path);
+    var lockTip = own ? (dir ? 'Kept: this folder and everything in it. No purge deletes them.' : 'Kept: no purge deletes this.')
+      : 'Kept: inside a kept folder. Stop keeping the folder to change it.';
+    var lock = x.kept ? '<i class="fa fa-lock fr-keep-ico' + (own ? '' : ' fr-inh') + '" data-tip-text="' + esc(lockTip) + '"></i>' +
+      (own ? '<button type="button" class="fr-link fr-unkeep" data-unkeep="' + esc(path) + '" title="Let purges delete it again">Stop keeping</button>' : '')
+      : B.undo[path] ? '<i class="fa fa-unlock fr-unlock-ico" title="No longer kept"></i>' +
+        '<button type="button" class="fr-link fr-rekeep" data-rekeep="' + esc(path) + '" title="Keep it again">Undo</button>' : '';
+    // A folder holding kept items: Stop keeping all (on hover); once done, Undo keeps them all again.
+    var allUndo = dir && !x.kept && !x.holds && B.undoAll[path];
+    if (dir && !x.kept && x.holds) lock += '<button type="button" class="fr-link fr-unkeep" data-unkeep-all="' + esc(path) + '" title="Let purges delete the ' +
+      x.holds + (x.holds === 1 ? ' kept item' : ' kept items') + ' in this folder again">Stop keeping all</button>';
+    else if (allUndo) lock += '<i class="fa fa-unlock fr-unlock-ico" title="Its kept items are no longer kept"></i>' +
+      '<button type="button" class="fr-link fr-rekeep" data-rekeep-all="' + esc(path) + '" title="Keep the ' + allUndo.length +
+      (allUndo.length === 1 ? ' item' : ' items') + ' in this folder again">Undo</button>';
+    var meta = dir
+      ? ((x.holds && !x.kept ? holdsBadge(path, x.holds) : '') +
+         '<span class="fr-count">' + x.files.toLocaleString() + (x.files === 1 ? ' file' : ' files') + '</span>' + (x.oldest ? ', ' + esc(date(x.oldest)) + (date(x.newest) !== date(x.oldest) ? ' &ndash; ' + esc(date(x.newest)) : '') : ''))
+      : esc(dtime(x.key));
+    var media = !dir && MEDIA_RE.test(name);
+    return '<li class="' + (dir ? 'fr-dir' : 'fr-file') + (dir || x.footage ? '' : ' fr-other') + (media ? ' fr-media' : '') + (x.kept ? ' fr-kept' : x.holds ? ' fr-hold' : '') + (!x.kept && (B.undo[path] || allUndo) ? ' fr-was-kept' : '') +
+      '" data-path="' + esc(path) + '" data-key="' + (x.key || 0) + '" data-bytes="' + (x.bytes || 0) + '">' +
+      '<div class="fr-node"><input type="checkbox"' + (on || inherited ? ' checked' : '') + '>' +
+      '<span class="fr-tw">' + (dir ? '<i class="fa fa-caret-right"></i>' : '') + '</span>' +
+      '<i class="fr-icon fa ' + (dir ? 'fa-folder' : 'fa-file-video-o') + '"></i>' +   // a clip's icon: hover for its first frame
+      '<span class="fr-name" title="' + esc(media ? 'Preview ' + path : path) + '">' + esc(name) + '</span>' + lock +
+      '<span class="fr-meta">' + meta + ' <span class="fr-size">' + size(x.bytes) + '</span></span></div>' + (dir ? '<ul class="fr-tree"></ul>' : '') + '</li>';
+  }
+
+  function loadLevel(path, ul) {
+    ul.innerHTML = '<li class="fr-sub">loading...</li>';
+    var q = { JOB: B.job, PATH: path }; if (sortSel.value) q.SORT = sortSel.value;
+    return api('tree', q, true).then(function (r) {
+      if (r.needs_scan) return scanThen(function () { return loadLevel(path, ul); });
+      if (r.keep) { B.keep = r.keep; drawKept(); bbody.classList.toggle('fr-f-none', !r.keep.length); }
+      var pre = path ? path + '/' : '', h = '';
+      r.dirs.forEach(function (d) { h += nodeHtml(pre + d.name, d.name, true, d); });
+      r.files.forEach(function (fl) { h += nodeHtml(pre + fl.name, fl.name, false, fl); });
+      if (r.more) h += '<li class="fr-sub">... and ' + r.more.toLocaleString() + ' more (select the folder to include them)</li>';
+      if (!h) h = '<li class="fr-sub">' + (path ? 'empty' : 'No files in this folder.') + '</li>';
+      ul.innerHTML = h;
+      ul.setAttribute('data-more', r.more || 0);
+      if (!path) { B.total = { bytes: r.bytes, count: r.count, scanned: r.scanned }; drawTotal(); }
+    }).catch(function (e) { ul.innerHTML = '<li class="fr-bad">' + esc(e.message) + '</li>'; });
+  }
+
+  function scanThen(next) {
+    bbody.innerHTML = '<div class="fr-sub">listing the folder...</div>';
+    return api('scan', { JOB: B.job }).then(next).catch(function (e) { bbody.innerHTML = '<div class="fr-bad">' + esc(e.message) + '</div>'; });
+  }
+
+  function isKept(path) { return B.keep.some(function (k) { return k.path === path; }); }
+  // The toolbar's "N kept" link (it switches Show to Only kept, and back), and, shown with Only kept, the kept items
+  // that are no longer there (deleted or renamed outside the plugin), each with Stop keeping.
+  function drawKept() {
+    var n = B.keep.length, bytes = 0, btn = $('#fr-b-kept'), miss = bbody.querySelector('.fr-f-missing');
+    B.keep.forEach(function (k) { bytes += k.bytes; });
+    btn.style.display = n ? '' : 'none';
+    btn.innerHTML = '<i class="fa fa-lock"></i> ' + n + ' kept (' + size(bytes) + ')';
+    if (!miss) return;
+    var gone = B.keep.filter(function (k) { return !k.exists; });
+    miss.innerHTML = gone.length ? '<div class="fr-sub">Kept, but no longer in the folder:</div>' + gone.map(function (k) {
+      return '<div><i class="fa fa-lock fr-keep-ico"></i> <span class="fr-path">' + esc(k.path) + '</span>' +
+        '<button type="button" class="fr-link" data-unkeep="' + esc(k.path) + '">Stop keeping</button></div>';
+    }).join('') : '';
+  }
+  $('#fr-b-kept').onclick = function () { filterSel.value = filterSel.value === 'only' ? '' : 'only'; applyFilter(); };
+
+  function liFor(path) { return bbody.querySelector('li[data-path="' + path.replace(/["\\]/g, '\\$&') + '"]'); }
+  // Load the tree again from the last listing (no new scan), opening the folders that were open.
+  function reloadTree() {
+    var open = Array.prototype.map.call(bbody.querySelectorAll('li.fr-dir.fr-open'), function (li) { return li.getAttribute('data-path'); });
+    return loadRoot().then(function () {
+      return open.reduce(function (p, path) { return p.then(function () { var li = liFor(path); return li ? openDir(li) : null; }); }, Promise.resolve());
+    });
+  }
+  // Stop keeping leaves an Undo link on each row it let go (where Stop keeping was), until Browse closes; Undo keeps
+  // it again. B.undo: path -> true, from what the script reports as no longer kept.
+  function setKeep(op, paths, keepSel) {
+    $('#fr-b-keep').disabled = $('#fr-b-unkeep').disabled = true;
+    return api('keep-items', { JOB: B.job, OP: op, PATHS: JSON.stringify(paths) }).then(function (r) {
+      var lines = (r.output || '').split('\n');
+      if (/skipped/.test(r.output || '')) alertBox(lines.filter(function (l) { return /skipped/.test(l); }).join('\n'));
+      lines.forEach(function (l) {
+        if (/^no longer kept: /.test(l)) B.undo[l.slice(16)] = true;
+        else if (/^(kept|already kept): /.test(l)) delete B.undo[l.replace(/^(kept|already kept): /, '')];
+      });
+      if (op === 'add') paths.forEach(function (p) { delete B.undo[p]; });
+      if (!keepSel) B.sel = {};
+      updateSel(); refresh();
+      return reloadTree();
+    }).catch(function (e) { updateSel(); alertBox(e.message); });
+  }
+  $('#fr-b-keep').onclick = function () { setKeep('add', Object.keys(B.sel)); };
+  $('#fr-b-unkeep').onclick = function () { setKeep('remove', Object.keys(B.sel).filter(isKept)); };
+
+  function drawTotal() {
+    var t = B.total; if (!t) return;
+    $('#fr-b-info').innerHTML = size(t.bytes) + ' in ' + t.count.toLocaleString() + (t.count === 1 ? ' file' : ' files') + ' &middot; listed ' + when(t.scanned);
+  }
+  // A file deleted from the player: take it out of the tree and out of its folders' totals.
+  function dropFile(li) {
+    var path = li.getAttribute('data-path'), b = +li.getAttribute('data-bytes') || 0, parts = path.split('/');
+    for (var i = parts.length - 1; i > 0; i--) {
+      var dp = parts.slice(0, i).join('/'), info = B.info[dp];
+      var dli = liFor(dp);
+      if (!info || !dli) continue;
+      info.bytes -= b; info.files -= 1;
+      dli.querySelector(':scope > .fr-node .fr-size').textContent = size(info.bytes);
+      var cnt = dli.querySelector(':scope > .fr-node .fr-count');
+      if (cnt) cnt.textContent = info.files.toLocaleString() + (info.files === 1 ? ' file' : ' files');
+    }
+    if (B.total) { B.total.bytes -= b; B.total.count -= 1; drawTotal(); }
+    delete B.sel[path]; delete B.info[path];
+    var ul = li.parentNode; li.remove();
+    if (!ul.querySelector('li')) ul.innerHTML = '<li class="fr-sub">empty</li>';
+    updateSel();
+  }
+
+  function loadRoot() {
+    B.info = {};
+    bbody.innerHTML = '<div class="fr-sub fr-f-note">Nothing in this folder is kept. Choose Show: All to see everything.</div>' +
+      '<div class="fr-f-missing"></div><ul class="fr-tree"></ul>';
+    return loadLevel('', bbody.querySelector(':scope > ul.fr-tree'));
+  }
+
+  function openBrowse(job) {
+    var j = state.jobs.filter(function (x) { return x.name === job; })[0];
+    B = { job: job, sel: {}, info: {}, keep: [], undo: {}, undoAll: {} };
+    setSkip(skipDefault());   // each Browse session starts from the default skip
+    drawKept();
+    $('#fr-b-title').innerHTML = 'Browse ' + esc(job) + ' <span class="fr-sub fr-path">' + esc(j ? j.path : '') + '</span>';
+    $('#fr-b-info').textContent = '';
+    updateSel();
+    bmodal.classList.add('open');
+    // Always list the folder afresh when opening, so what is shown is what is there now.
+    scanThen(loadRoot);
+  }
+  function closeBrowse() { hideHover(); closeCtx(); bmodal.classList.remove('open'); }
+
+  function updateSel() {
+    var paths = Object.keys(B.sel), bytes = 0, files = 0;
+    paths.forEach(function (p) { var i = B.info[p]; if (i) { bytes += i.bytes; files += i.files; } });
+    // Kept items can't be deleted, not even by hand: the selection must not hold any (stop keeping them first).
+    var kept = paths.some(function (p) { var i = B.info[p]; return i && (i.kept || i.holds); });
+    var allKept = paths.length && paths.every(function (p) { var i = B.info[p]; return i && i.kept; });
+    $('#fr-b-sel').innerHTML = paths.length ? '<b>' + paths.length + '</b> selected: ' + files.toLocaleString() + (files === 1 ? ' file, ' : ' files, ') + size(bytes) +
+      (kept ? ' <span class="fr-holds">&middot; <i class="fa fa-lock"></i> includes kept items</span>' : '') : 'Nothing selected';
+    $('#fr-b-delete').disabled = !paths.length || kept;
+    $('#fr-b-delete').title = kept ? 'The selection includes kept items: stop keeping them to delete them' : '';
+    $('#fr-b-keep').disabled = !paths.length || allKept;
+    $('#fr-b-unkeep').disabled = !paths.some(isKept);
+  }
+
+  function syncBoxes() {   // ticks of every loaded row from B.sel: ticked, part-ticked (some of a folder) or not
+    bbody.querySelectorAll('li[data-path]').forEach(function (li) {
+      var p = li.getAttribute('data-path'), cb = li.querySelector(':scope > .fr-node input'), on = !!B.sel[p] || selectedBy(p);
+      cb.checked = on; cb.indeterminate = !on && selectedUnder(p);
+    });
+  }
+  function isSelected(p) { return !!B.sel[p] || selectedBy(p) || selectedUnder(p); }   // itself, with a folder, or some of it
+
+  // The listed items of a loaded folder ('' = the top), or null if it hasn't been loaded.
+  function listed(path) {
+    var ul;
+    if (!path) ul = bbody.querySelector(':scope > ul.fr-tree');
+    else { var li = liFor(path); if (!li || !li.hasAttribute('data-loaded')) return null; ul = li.querySelector(':scope > ul.fr-tree'); }
+    if (!ul || !ul.hasAttribute('data-more')) return null;   // still loading, or it failed
+    return { paths: Array.prototype.map.call(ul.querySelectorAll(':scope > li[data-path]'), function (li) { return li.getAttribute('data-path'); }),
+             more: +ul.getAttribute('data-more') || 0 };
+  }
+
+  function setSel(p, on) {
+    if (on) {
+      B.sel[p] = true;
+      Object.keys(B.sel).forEach(function (q) { if (under(q, p)) delete B.sel[q]; });   // the folder covers them
+    } else {
+      // Everything under it goes, and it does itself.
+      Object.keys(B.sel).forEach(function (q) { if (q === p || under(q, p)) delete B.sel[q]; });
+      // Inside a selected folder: that folder is unselected, and everything else in it stays selected. Each level from
+      // the folder down to p is open (p is showing), so its items are known.
+      var top = Object.keys(B.sel).filter(function (d) { return under(p, d); })[0], unlisted = 0;
+      if (top) {
+        delete B.sel[top];
+        var parts = p.slice(top.length + 1).split('/'), level = top;
+        for (var i = 0; i < parts.length; i++) {
+          var next = level + '/' + parts[i], l = listed(level);
+          if (!l) break;
+          unlisted += l.more;
+          l.paths.forEach(function (c) { if (c !== next) B.sel[c] = true; });
+          level = next;
+        }
+      }
+      if (unlisted) alertBox(unlisted.toLocaleString() + ' item(s) not listed in Browse (a folder shows at most 5,000) are no longer selected. Select their folder to include them.');
+    }
+    syncBoxes(); updateSel();
+  }
+
+  bbody.addEventListener('click', function (ev) {
+    var un = ev.target.closest('[data-unkeep]'); if (un) { setKeep('remove', [un.getAttribute('data-unkeep')]); return; }
+    var re = ev.target.closest('[data-rekeep]'); if (re) { setKeep('add', [re.getAttribute('data-rekeep')]); return; }
+    var ua = ev.target.closest('[data-unkeep-all]');
+    if (ua) {
+      var f = ua.getAttribute('data-unkeep-all'), inside = B.keep.filter(function (k) { return under(k.path, f); }).map(function (k) { return k.path; });
+      if (inside.length) { B.undoAll[f] = inside; setKeep('remove', inside); }
+      return;
+    }
+    var ra = ev.target.closest('[data-rekeep-all]');
+    if (ra) { var g = ra.getAttribute('data-rekeep-all'), back = B.undoAll[g] || []; delete B.undoAll[g]; if (back.length) setKeep('add', back); return; }
+    var li = ev.target.closest('li[data-path]'); if (!li) return;
+    // The click has already flipped the box; what it means comes from the selection (a part-ticked folder: unselect it all).
+    if (ev.target.matches('input[type=checkbox]')) { var p = li.getAttribute('data-path'); setSel(p, !isSelected(p)); return; }
+    if (li.classList.contains('fr-media') && (ev.target.closest('.fr-name') || ev.target.closest('.fr-icon'))) { openPlayer(li); return; }
+    if (li.classList.contains('fr-dir') && (ev.target.closest('.fr-tw') || ev.target.closest('.fr-name'))) {
+      if (li.classList.contains('fr-open')) closeDir(li); else openDir(li);
+      return;
+    }
+    // Anywhere else on the row (its date, size, icon or the space between): select or unselect it, as its box does.
+    // Not when text is being selected with the mouse.
+    var node = ev.target.closest('.fr-node');
+    if (node && node.parentNode === li && !String(window.getSelection && window.getSelection()).length) {
+      var p = li.getAttribute('data-path'); setSel(p, !isSelected(p));
+    }
+  });
+
+  function openDir(li) {   // opens a folder row; resolves once its contents are loaded
+    li.classList.add('fr-open');
+    li.querySelector(':scope > .fr-node .fr-tw i').className = 'fa fa-caret-down';
+    li.querySelector(':scope > .fr-node .fr-icon').className = 'fr-icon fa fa-folder-open';
+    if (li.hasAttribute('data-loaded')) return Promise.resolve();
+    li.setAttribute('data-loaded', '1');
+    return loadLevel(li.getAttribute('data-path'), li.querySelector(':scope > ul.fr-tree'));
+  }
+  function closeDir(li) {
+    li.classList.remove('fr-open');
+    li.querySelector(':scope > .fr-node .fr-tw i').className = 'fa fa-caret-right';
+    li.querySelector(':scope > .fr-node .fr-icon').className = 'fr-icon fa fa-folder';
+  }
+
+  // Expand all: open every folder, level by level (each level is loaded as it opens). Stops if the dialog is closed.
+  var expanding = false;
+  $('#fr-b-expand').onclick = function () {
+    if (expanding) return;
+    expanding = true;
+    var btn = $('#fr-b-expand'), job = B.job, opened = 0;
+    btn.disabled = true;
+    function pass() {
+      if (!bmodal.classList.contains('open') || B.job !== job) return Promise.resolve();
+      var closed = Array.prototype.slice.call(bbody.querySelectorAll('li.fr-dir:not(.fr-open)')).filter(rowShown);
+      if (!closed.length) return Promise.resolve();
+      return closed.reduce(function (p, li) {
+        return p.then(function () { opened++; btn.value = 'Expanding... ' + opened; return openDir(li); });
+      }, Promise.resolve()).then(pass);
+    }
+    pass().then(function () { expanding = false; btn.disabled = false; btn.value = 'Expand all'; });
+  };
+
+  $('#fr-b-refresh').onclick = function () { B.sel = {}; updateSel(); scanThen(loadRoot); };
+  $('#fr-b-collapse').onclick = function () { bbody.querySelectorAll('li.fr-dir.fr-open').forEach(closeDir); };
+  // Select all: every item at the top, which covers everything below it.
+  // Show: all, only kept items (with the folders that lead to them), or everything but kept items. Rows are only
+  // hidden: sizes and counts still cover everything. Kept for the next Browse.
+  var filterSel = $('#fr-b-filter');
+  // Sort: oldest recordings first (files by recording time, folders by name), or newest first (both reversed). The
+  // tree is listed again in the new order, with the same folders open. Kept for the next Browse.
+  sortSel.onchange = function () { closeCtx(); hideHover(); reloadTree(); };
+  function applyFilter() {
+    bbody.classList.toggle('fr-f-only', filterSel.value === 'only');
+    bbody.classList.toggle('fr-f-hide', filterSel.value === 'hide');
+    var k = $('#fr-b-kept'), only = filterSel.value === 'only';
+    k.classList.toggle('fr-on', only);
+    k.title = only ? 'Showing only kept items: click to show everything' : 'Show only the kept files and folders';
+    closeCtx(); hideHover();
+  }
+  filterSel.onchange = applyFilter;
+  function rowShown(li) { return li.offsetParent !== null; }   // not hidden by the filter (or inside a hidden folder)
+
+  $('#fr-b-all').onclick = function () {
+    var top = bbody.querySelector(':scope > ul.fr-tree'); if (!top) return;
+    B.sel = {};
+    // Everything showing at the top (with the filter on, only what it shows), which covers what is below it.
+    top.querySelectorAll(':scope > li[data-path]').forEach(function (li) { if (rowShown(li)) B.sel[li.getAttribute('data-path')] = true; });
+    syncBoxes(); updateSel();
+  };
+  $('#fr-b-none').onclick = function () { B.sel = {}; syncBoxes(); updateSel(); };
+  $('#fr-b-x').onclick = $('#fr-b-close').onclick = function () { closePlayer(); closeBrowse(); };
+  bmodal.addEventListener('mousedown', function (ev) { if (ev.target === bmodal) closeBrowse(); });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape') return;
+    if (ctx.classList.contains('open')) closeCtx();   // the menu first, then the dialog
+    else if (bmodal.classList.contains('open') && !pmodal.classList.contains('open')) closeBrowse();
+  });
+
+  // Delete paths after asking (what: how they are described in the question). The deleted paths, and what they
+  // covered, leave the selection; the tree is listed again with the same folders open.
+  function deleteItems(paths, what) {
+    var msg = 'Permanently delete ' + what + '? This can\'t be undone.';
+    var go = function () {
+      $('#fr-b-delete').disabled = true;
+      $('#fr-b-sel').textContent = 'deleting...';
+      api('delete-items', { JOB: B.job, PATHS: JSON.stringify(paths) }).then(function (r) {
+        Object.keys(B.sel).forEach(function (q) { if (paths.some(function (p) { return q === p || under(q, p); })) delete B.sel[q]; });
+        updateSel();
+        if (r.output && /skipped|could not/.test(r.output)) alertBox(r.output);
+        refresh();
+        return reloadTree();
+      }).catch(function (e) { updateSel(); alertBox(e.message); });
+    };
+    if (window.swal) swal({ title: 'Delete footage?', text: msg, type: 'warning', showCancelButton: true, confirmButtonText: 'Delete' }, function (ok) { if (ok) go(); });
+    else if (window.confirm(msg)) go();
+  }
+  $('#fr-b-delete').onclick = function () {
+    var paths = Object.keys(B.sel); if (!paths.length) return;
+    var txt = $('#fr-b-sel').textContent.replace(/^\d+ selected: /, '').replace(/ · .*$/, '');
+    deleteItems(paths, paths.length + (paths.length === 1 ? ' selected item' : ' selected items') + ' (' + txt + ')');
+  };
+
+  // ---------------------------------------------------------------- browse: right-click menu
+  // Right-clicking a file or folder offers what can be done to that one item: preview (videos and pictures), select or
+  // unselect, keep or stop keeping, delete. Items that can't apply are shown disabled with the reason.
+  var ctx = $('#fr-ctx'), ctxLi = null;
+  // A greyed-out item is marked fr-off rather than disabled, so its tooltip (why) still shows on hover.
+  function ctxItem(act, icon, label, off, why, cls) {
+    var c = (cls || '') + (off ? ' fr-off' : '');
+    return '<button type="button" role="menuitem" data-ctx="' + act + '"' + (c.trim() ? ' class="' + c.trim() + '"' : '') + (off ? ' aria-disabled="true"' : '') +
+      (why ? ' data-why="' + esc(why) + '"' : '') + '><i class="fa ' + icon + '"></i>' + label + '</button>';
+  }
+  function closeCtx() {
+    if (!ctx.classList.contains('open')) return;
+    hideTip();
+    ctx.classList.remove('open');
+    if (ctxLi) ctxLi.classList.remove('fr-ctx-on');
+    ctxLi = null;
+  }
+  function openCtx(li, x, y) {
+    closeCtx(); hideHover();
+    var p = li.getAttribute('data-path'), info = B.info[p] || {}, dir = li.classList.contains('fr-dir');
+    var inhSel = selectedBy(p), own = isKept(p), kept = !!info.kept, holds = info.holds || 0;
+    var keepBy = kept && !own ? B.keep.filter(function (k) { return under(p, k.path); }).map(function (k) { return k.path; })[0] : '';
+    var h = '<div class="fr-ctx-head" title="' + esc(p) + '">' + esc(p.split('/').pop()) + '</div>';
+    if (li.classList.contains('fr-media')) h += ctxItem('preview', 'fa-play-circle', 'Preview') + '<hr>';
+    if (dir) h += ctxItem('toggle', li.classList.contains('fr-open') ? 'fa-folder' : 'fa-folder-open', li.classList.contains('fr-open') ? 'Close folder' : 'Open folder');
+    var whole = !!B.sel[p] || inhSel, some = !whole && selectedUnder(p);
+    if (!whole) h += ctxItem('select', 'fa-check-square-o', some ? 'Select all in folder' : 'Select');
+    if (whole || some) h += ctxItem('unselect', 'fa-square-o', some ? 'Unselect all in folder' : 'Unselect', false,
+      inhSel ? 'Unselects its folder; everything else in the folder stays selected' : '');
+    h += '<hr>';
+    h += own ? ctxItem('unkeep', 'fa-unlock', 'Stop keeping', false, TIPS.unkeep)
+      : kept ? ctxItem('unkeep', 'fa-unlock', 'Stop keeping', true, 'Kept with its folder ' + keepBy + ': stop keeping the folder instead.')
+      : ctxItem('keep', 'fa-lock', 'Keep', false, TIPS.keep);
+    h += ctxItem('delete', 'fa-trash', 'Delete' + (dir ? ' folder' : ''), kept || holds,
+      kept ? 'Kept: stop keeping it to delete it' : holds ? 'Holds kept items: stop keeping them to delete it' : '', 'fr-danger');
+    ctx.innerHTML = h;
+    ctx.querySelectorAll('[data-why]').forEach(function (b) { b.setAttribute('data-tipped', ''); b._tip = b.getAttribute('data-why'); });
+    ctxLi = li; li.classList.add('fr-ctx-on');
+    ctx.classList.add('open');
+    var w = ctx.offsetWidth, ht = ctx.offsetHeight;
+    ctx.style.left = Math.max(4, Math.min(x, window.innerWidth - w - 4)) + 'px';
+    ctx.style.top = Math.max(4, y + ht > window.innerHeight - 4 ? y - ht : y) + 'px';
+    var first = ctx.querySelector('button:not(.fr-off)'); if (first) first.focus({ preventScroll: true });
+  }
+  bbody.addEventListener('contextmenu', function (ev) {
+    var li = ev.target.closest('li[data-path]'); if (!li) return;
+    ev.preventDefault();
+    if (lpTimer || lpFired) { lpCancel(); lpFired = true; if (ctx.classList.contains('open')) return; }   // Android's long press: once
+    openCtx(li, ev.clientX, ev.clientY);
+  });
+  ctx.addEventListener('click', function (ev) {
+    var b = ev.target.closest('button[data-ctx]'); if (!b || b.classList.contains('fr-off') || !ctxLi) return;
+    var li = ctxLi, p = li.getAttribute('data-path'), act = b.getAttribute('data-ctx'), info = B.info[p] || {};
+    closeCtx();
+    if (act === 'preview') openPlayer(li);
+    else if (act === 'toggle') { if (li.classList.contains('fr-open')) closeDir(li); else openDir(li); }
+    else if (act === 'select') setSel(p, true);
+    else if (act === 'unselect') setSel(p, false);
+    else if (act === 'keep') setKeep('add', [p]);
+    else if (act === 'unkeep') setKeep('remove', [p]);
+    else if (act === 'delete') deleteItems([p], p.split('/').pop() + ' (' + (info.dir ? info.files.toLocaleString() + (info.files === 1 ? ' file, ' : ' files, ') : '') + size(info.bytes) + ')');
+  });
+  ctx.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+  ctx.addEventListener('keydown', function (ev) {   // arrows move between the items, Esc closes
+    var items = Array.prototype.slice.call(ctx.querySelectorAll('button:not(.fr-off)')), i = items.indexOf(document.activeElement);
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      if (items.length) items[(i + (ev.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+    } else if (ev.key === 'Escape' || ev.key === 'Tab') { ev.preventDefault(); ev.stopPropagation(); closeCtx(); }
+  });
+  // pointerdown, not mousedown: lifting the finger after a long press can send a mousedown that would close it again.
+  document.addEventListener('pointerdown', function (ev) { if (!ctx.contains(ev.target)) closeCtx(); }, true);
+  // Touch: pressing and holding a row opens its menu (iOS sends no contextmenu event); the click that follows is ignored.
+  var LONG_MS = 550, lpTimer = null, lpFired = false, lpX = 0, lpY = 0;
+  function lpCancel() { clearTimeout(lpTimer); lpTimer = null; }
+  bbody.addEventListener('pointerdown', function (ev) {
+    if (ev.pointerType !== 'touch') return;
+    var li = ev.target.closest('li[data-path]'); if (!li || ev.target.closest('button, input')) return;
+    lpCancel(); lpFired = false; lpX = ev.clientX; lpY = ev.clientY;
+    lpTimer = setTimeout(function () { lpTimer = null; lpFired = true; openCtx(li, lpX, lpY); }, LONG_MS);
+  });
+  bbody.addEventListener('pointermove', function (ev) { if (lpTimer && Math.abs(ev.clientX - lpX) + Math.abs(ev.clientY - lpY) > 12) lpCancel(); });
+  ['pointerup', 'pointercancel'].forEach(function (e) { bbody.addEventListener(e, lpCancel); });
+  bbody.addEventListener('click', function (ev) { if (lpFired) { lpFired = false; ev.preventDefault(); ev.stopPropagation(); } }, true);
+  bbody.addEventListener('scroll', closeCtx);
+  window.addEventListener('resize', closeCtx);
+  window.addEventListener('blur', closeCtx);
+
+  // ---------------------------------------------------------------- preview player
+  // Clicking a video or picture in Browse plays it here (served by include/media.php, with seeking). Previous and Next
+  // step through the clips in the same folder, in the order listed (Sort: oldest or newest first).
+  var MEDIA_RE = /\.(mp4|m4v|mov|webm|mkv|jpe?g|png|gif|webp)$/i, IMG_RE = /\.(jpe?g|png|gif|webp)$/i;
+  var SPEEDS = [0.25, 0.5, 1, 1.5, 2, 4, 8, 16], SKIP = 5;
+  var pmodal = $('#fr-player'), pdialog = pmodal.querySelector('.fr-dialog'), video = $('#fr-p-video'), img = $('#fr-p-img'), pmsg = $('#fr-p-msg');
+  var speedSel = $('#fr-p-speed'), track = $('#fr-p-track');
+  var P = { li: null, speed: 1, auto: false, loop: false }, dragging = false;
+  speedSel.innerHTML = SPEEDS.map(function (v) { return '<option value="' + v + '">' + v + '&times;</option>'; }).join('');
+
+  function clips() { return P.li ? Array.prototype.slice.call(P.li.parentNode.querySelectorAll(':scope > li.fr-media')) : []; }
+  function isImage() { return video.style.display === 'none'; }
+  function icon(id, cls) { $('#' + id + ' i').className = 'fa ' + cls; }
+  function setSpeed(v) { P.speed = v; video.playbackRate = v; video.defaultPlaybackRate = v; speedSel.value = String(v); }
+  function playIcon() { icon('fr-p-play', video.paused || video.ended ? 'fa-play' : 'fa-pause'); }
+  function muteIcon() { icon('fr-p-mute', video.muted ? 'fa-volume-off' : 'fa-volume-up'); $('#fr-p-mute').title = video.muted ? 'Unmute (M)' : 'Mute (M)'; }
+  function fullIcon() { var on = inFs(); icon('fr-p-full', on ? 'fa-compress' : 'fa-expand'); $('#fr-p-full').title = on ? 'Leave full screen (F)' : 'Full screen (F)'; }
+  // Loop repeats the clip; it stays on from clip to clip, and turns autoplay off (greyed out while it lasts).
+  function loopIcon() {
+    video.loop = P.loop;
+    if (P.loop) P.auto = false;
+    autoIcon();
+    $('#fr-p-loop').classList.toggle('fr-on', P.loop); $('#fr-p-loop').title = 'Loop this clip (L): ' + (P.loop ? 'on' : 'off');
+  }
+  function autoIcon() {
+    var b = $('#fr-p-auto');
+    b.classList.toggle('fr-on', P.auto); b.disabled = P.loop || isImage();
+    b.title = P.loop ? 'Play the next clip automatically: off while looping' : 'Play the next clip automatically: ' + (P.auto ? 'on' : 'off');
+  }
+
+  // play: start it whatever the setting (automatic play moving on to the next clip); otherwise the Footage preview
+  // setting decides.
+  function openPlayer(li, play) {
+    hideHover();
+    // Each time the player opens: automatic play off, and muted or not as Footage preview says.
+    if (!pmodal.classList.contains('open')) { P.auto = false; autoIcon(); video.muted = (state.settings || {}).PREVIEW_MUTE !== '0'; }
+    if (P.li) P.li.classList.remove('fr-playing');
+    P.li = li; li.classList.add('fr-playing');
+    li.scrollIntoView({ block: 'nearest' });
+    var path = li.getAttribute('data-path'), name = path.split('/').pop(), list = clips(), i = list.indexOf(li), img_ = IMG_RE.test(name);
+    var src = '/plugins/nvr-footage-retention/include/media.php?' + new URLSearchParams({ JOB: B.job, PATH: path }).toString();
+    $('#fr-p-title').textContent = name;
+    $('#fr-p-title').title = path;
+    $('#fr-p-meta').textContent = [dtime(+li.getAttribute('data-key')), size(+li.getAttribute('data-bytes')), (i + 1) + ' of ' + list.length].join(' · ');
+    $('#fr-p-prev').disabled = i <= 0; $('#fr-p-next').disabled = i < 0 || i >= list.length - 1;
+    keepState(li);
+    ['fr-p-back', 'fr-p-play', 'fr-p-fwd', 'fr-p-mute', 'fr-p-full', 'fr-p-speed', 'fr-p-auto', 'fr-p-loop', 'fr-p-skip'].forEach(function (id) { $('#' + id).disabled = img_; });
+    autoIcon();
+    $('#fr-p-scrub').classList.toggle('fr-off', img_);
+    pmsg.style.display = 'none';
+    if (img_) {
+      video.pause(); video.removeAttribute('src'); video.load(); video.style.display = 'none';
+      img.style.display = ''; img.src = src;
+    } else {
+      img.style.display = 'none'; img.removeAttribute('src'); video.style.display = '';
+      video.src = src;
+      setSpeed(P.speed);
+      if (play || (state.settings || {}).PREVIEW_AUTOPLAY !== '0') {
+        var p = video.play(); if (p && p.catch) p.catch(function () {});   // autoplay may be refused until a click; Play works
+      }
+      playIcon();
+    }
+    drawBar();
+    pmodal.classList.add('open');
+  }
+  function closePlayer() {
+    if (!pmodal.classList.contains('open')) return;
+    if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+    setFs(false);
+    video.pause(); video.removeAttribute('src'); video.load();
+    img.removeAttribute('src');
+    if (P.li) P.li.classList.remove('fr-playing');
+    P.li = null;
+    pmodal.classList.remove('open');
+  }
+  function step(d, play) { var list = clips(), i = list.indexOf(P.li); if (list[i + d]) openPlayer(list[i + d], play); }
+  function seek(sec) { if (video.duration) video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + sec)); }
+  function toggle() { if (isImage()) return; if (video.paused || video.ended) video.play(); else video.pause(); }
+  // Full screen: the browser's, or (where a page can't have it, as on iPhones) the player filling the window. The
+  // controls float over the video and hide FS_IDLE_MS after the mouse last moved while it plays, or at once with the
+  // eye button or H; moving the mouse (on a touch screen: tapping the video) shows them again.
+  var FS_IDLE_MS = 2500, fsTimer = null, fsHidden = false, fsX = 0, fsY = 0, overBar = false, lastPointer = 'mouse';
+  function inFs() { return pmodal.classList.contains('fr-fs'); }
+  function setFs(on) {
+    if (on === inFs()) return;
+    pmodal.classList.toggle('fr-fs', on); fullIcon();
+    if (on) fsShow(); else { clearTimeout(fsTimer); fsHidden = false; pmodal.classList.remove('fr-idle'); }
+  }
+  function fsArm() {
+    clearTimeout(fsTimer);
+    if (inFs() && (isImage() || !video.paused)) fsTimer = setTimeout(function () { if (!overBar) fsHide(); }, FS_IDLE_MS);
+  }
+  function fsShow() { fsHidden = false; pmodal.classList.remove('fr-idle'); fsArm(); }
+  function fsHide() { if (!inFs()) return; clearTimeout(fsTimer); fsHidden = true; overBar = false; pmodal.classList.add('fr-idle'); }
+  function toggleFull() {
+    if (inFs()) { if (document.fullscreenElement) document.exitFullscreen().catch(function () {}); else setFs(false); return; }
+    if (pdialog.requestFullscreen && document.fullscreenEnabled !== false) pdialog.requestFullscreen().catch(function () { setFs(true); });
+    else setFs(true);
+  }
+  document.addEventListener('fullscreenchange', function () { setFs(document.fullscreenElement === pdialog); });
+  pdialog.addEventListener('pointerdown', function (ev) {
+    lastPointer = ev.pointerType;
+    if (inFs() && !fsHidden && ev.target.closest('.fr-pbar, .fr-dlg-head')) fsArm();   // using the controls keeps them up
+  }, true);
+  pdialog.addEventListener('pointermove', function (ev) {
+    if (!inFs() || ev.pointerType !== 'mouse') return;
+    if (fsHidden && Math.abs(ev.screenX - fsX) + Math.abs(ev.screenY - fsY) < 12) return;   // a nudge doesn't bring them back
+    fsX = ev.screenX; fsY = ev.screenY;
+    if (fsHidden) fsShow(); else fsArm();
+  });
+  ['fr-p-bar', 'fr-p-head'].forEach(function (id) {
+    var el = $('#' + id); if (!el) return;
+    el.addEventListener('mouseenter', function () { overBar = true; });
+    el.addEventListener('mouseleave', function () { overBar = false; fsArm(); });
+  });
+  video.addEventListener('play', fsArm);
+  video.addEventListener('pause', function () { if (inFs() && !fsHidden) clearTimeout(fsTimer); });
+
+  // Keep or stop keeping the clip from the player (U). Kept with its folder: only Browse can change that.
+  function keepState(li) {
+    var path = li.getAttribute('data-path'), kept = li.classList.contains('fr-kept'), own = kept && isKept(path), b = $('#fr-p-keep');
+    icon('fr-p-keep', kept ? 'fa-lock' : 'fa-unlock');
+    b.classList.toggle('fr-on', kept); b.disabled = kept && !own;
+    b.title = own ? 'Kept: stop keeping it (U)' : kept ? 'Kept with its folder: stop keeping the folder in Browse to change it' : 'Keep it from purges (U)';
+    $('#fr-p-del').disabled = kept;
+    $('#fr-p-del').title = kept ? 'Kept: stop keeping it to delete it' : 'Delete this clip (Delete)';
+  }
+  function keepClip() {
+    var li = P.li, b = $('#fr-p-keep'); if (!li || b.disabled) return;
+    var path = li.getAttribute('data-path'), own = li.classList.contains('fr-kept') && isKept(path);
+    b.disabled = true;
+    // The tree is listed again afterwards: pick the clip's new row back up.
+    setKeep(own ? 'remove' : 'add', [path], true).then(function () {
+      var nli = liFor(path);
+      if (!nli || !pmodal.classList.contains('open') || P.li !== li) { b.disabled = false; return; }
+      P.li = nli; nli.classList.add('fr-playing'); keepState(nli);
+    });
+  }
+  function deleteClip() {
+    var li = P.li; if (!li || li.classList.contains('fr-kept')) return;
+    var path = li.getAttribute('data-path'), name = path.split('/').pop();
+    var go = function () {
+      $('#fr-p-del').disabled = true;
+      api('delete-items', { JOB: B.job, PATHS: JSON.stringify([path]) }).then(function (r) {
+        $('#fr-p-del').disabled = false;
+        if (r.output && /skipped|could not/.test(r.output)) { alertBox(r.output); return; }
+        // Move on to the next clip (or the previous one if this was the last), then drop it from the tree.
+        var list = clips(), i = list.indexOf(li), nxt = list[i + 1] || list[i - 1];
+        dropFile(li);
+        if (nxt) openPlayer(nxt); else closePlayer();
+        refresh();
+      }).catch(function (e) { $('#fr-p-del').disabled = false; alertBox(e.message); });
+    };
+    video.pause();
+    var msg = 'Permanently delete ' + name + ' (' + size(+li.getAttribute('data-bytes')) + ')? This can\'t be undone.';
+    if (window.swal) swal({ title: 'Delete this clip?', text: msg, type: 'warning', showCancelButton: true, confirmButtonText: 'Delete' }, function (ok) { if (ok) go(); });
+    else if (window.confirm(msg)) go();
+  }
+
+  // Scrubber: played part, loaded part, a knob to drag, and the time under the pointer.
+  function clock(t) {
+    t = Math.max(0, Math.floor(t || 0));
+    var h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, sec = ('0' + (t % 60)).slice(-2);
+    return h ? h + ':' + ('0' + m).slice(-2) + ':' + sec : m + ':' + sec;
+  }
+  function drawBar() {
+    var d = video.duration, ok = isFinite(d) && d > 0, f = ok ? video.currentTime / d : 0, b = 0;
+    if (ok) for (var i = 0; i < video.buffered.length; i++) if (video.buffered.start(i) <= video.currentTime + 0.5) b = Math.max(b, video.buffered.end(i) / d);
+    $('#fr-p-done').style.width = (f * 100) + '%';
+    $('#fr-p-knob').style.left = (f * 100) + '%';
+    $('#fr-p-buf').style.width = (Math.min(1, b) * 100) + '%';
+    $('#fr-p-cur').textContent = clock(video.currentTime);
+    $('#fr-p-dur').textContent = ok ? clock(d) : '0:00';
+  }
+  function frac(ev) { var r = track.getBoundingClientRect(); return Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)); }
+  function tipAt(ev) {
+    var f = frac(ev), tip = $('#fr-p-tip');
+    tip.style.left = (f * 100) + '%';
+    tip.textContent = isFinite(video.duration) ? clock(f * video.duration) : '';
+    return f;
+  }
+  function seekTo(ev) { var f = tipAt(ev); if (isFinite(video.duration) && video.duration > 0) { video.currentTime = f * video.duration; drawBar(); } }
+  track.addEventListener('pointerdown', function (ev) {
+    if (ev.button !== 0) return;
+    dragging = true; track.classList.add('fr-drag'); track.setPointerCapture(ev.pointerId); seekTo(ev); ev.preventDefault();
+  });
+  track.addEventListener('pointermove', function (ev) { if (dragging) seekTo(ev); else tipAt(ev); });
+  function endDrag(ev) { if (!dragging) return; dragging = false; track.classList.remove('fr-drag'); try { track.releasePointerCapture(ev.pointerId); } catch (e) {} }
+  track.addEventListener('pointerup', endDrag); track.addEventListener('pointercancel', endDrag);
+  ['timeupdate', 'progress', 'durationchange', 'loadedmetadata', 'seeked', 'emptied'].forEach(function (e) {
+    video.addEventListener(e, function () { if (!dragging || e !== 'timeupdate') drawBar(); });
+  });
+
+  // A tap on the video in full screen shows or hides the controls; elsewhere a click plays or pauses.
+  video.addEventListener('click', function () { if (inFs() && lastPointer === 'touch') { if (fsHidden) fsShow(); else fsHide(); } else toggle(); });
+  img.addEventListener('click', function () { if (inFs()) { if (fsHidden) fsShow(); else fsHide(); } });
+  video.addEventListener('dblclick', toggleFull);
+  video.addEventListener('play', playIcon); video.addEventListener('pause', playIcon);
+  video.addEventListener('volumechange', muteIcon);
+  video.addEventListener('ratechange', function () { if (video.playbackRate !== P.speed && SPEEDS.indexOf(video.playbackRate) >= 0) setSpeed(video.playbackRate); });
+  video.addEventListener('loadedmetadata', function () { video.playbackRate = P.speed; });
+  video.addEventListener('ended', function () { playIcon(); if (P.auto && !$('#fr-p-next').disabled) step(1, true); });
+  video.addEventListener('error', function () {
+    if (!video.getAttribute('src')) return;
+    pmsg.style.display = '';
+    pmsg.textContent = 'This browser can\'t play this video. It may use a codec the browser doesn\'t support (H.265/HEVC, for one).';
+  });
+  img.addEventListener('error', function () { if (img.getAttribute('src')) { pmsg.style.display = ''; pmsg.textContent = 'Could not show this picture.'; } });
+
+  $('#fr-p-play').onclick = toggle;
+  // Skip back and forward: the default (Footage preview, on the main page) for each Browse session; the player's menu, or [ and ],
+  // changes it for the session.
+  var SKIPS = [1, 2, 3, 5, 10, 15, 30, 60], skipSel = $('#fr-p-skip');
+  function skipDefault() { var n = +((state.settings || {}).PREVIEW_SKIP); return n >= 1 ? n : 5; }
+  function skipOptions(sel, extra, unit) {
+    var list = SKIPS.slice();
+    extra.forEach(function (n) { if (list.indexOf(n) < 0) list.push(n); });
+    list.sort(function (a, b) { return a - b; });
+    sel.innerHTML = list.map(function (n) { return '<option value="' + n + '">' + n + unit + '</option>'; }).join('');
+  }
+  function setSkip(n) {
+    SKIP = n;
+    skipOptions(skipSel, [n], ' s'); skipSel.value = n;
+    Array.prototype.forEach.call(pmodal.querySelectorAll('.fr-skipn'), function (e) { e.textContent = n; });
+    $('#fr-p-back').title = 'Back ' + n + (n === 1 ? ' second' : ' seconds') + ' (Left arrow)';
+    $('#fr-p-fwd').title = 'Forward ' + n + (n === 1 ? ' second' : ' seconds') + ' (Right arrow)';
+  }
+  function stepSkip(d) {
+    var list = Array.prototype.map.call(skipSel.options, function (o) { return +o.value; }), i = list.indexOf(SKIP);
+    if (list[i + d]) setSkip(list[i + d]);
+  }
+  skipSel.onchange = function () { setSkip(+skipSel.value); skipSel.blur(); };
+  $('#fr-p-back').onclick = function () { seek(-SKIP); };
+  $('#fr-p-fwd').onclick = function () { seek(SKIP); };
+  $('#fr-p-prev').onclick = function () { step(-1); };
+  $('#fr-p-next').onclick = function () { step(1); };
+  speedSel.onchange = function () { setSpeed(+speedSel.value); speedSel.blur(); };
+  $('#fr-p-auto').onclick = function () { if (!P.loop) { P.auto = !P.auto; autoIcon(); } };
+  // Turning loop on while the clip is paused or has ended plays it.
+  function toggleLoop() { P.loop = !P.loop; loopIcon(); if (P.loop && !isImage() && (video.paused || video.ended)) video.play(); }
+  $('#fr-p-loop').onclick = toggleLoop;
+  $('#fr-p-mute').onclick = function () { video.muted = !video.muted; };
+  $('#fr-p-full').onclick = toggleFull;
+  $('#fr-p-hide').onclick = fsHide;
+  $('#fr-p-del').onclick = deleteClip;
+  $('#fr-p-keep').onclick = keepClip;
+  $('#fr-p-x').onclick = closePlayer;
+  pmodal.addEventListener('mousedown', function (ev) { if (ev.target === pmodal) closePlayer(); });
+  document.addEventListener('keydown', function (ev) {
+    if (!pmodal.classList.contains('open') || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (document.querySelector('.sweet-alert.visible, .sweet-alert.showSweetAlert')) return;   // a confirmation is open
+    if (ev.target.matches && ev.target.matches('input[type=text], textarea, select')) return;
+    var k = ev.key, i = SPEEDS.indexOf(P.speed), used = true;
+    if (k === 'Escape') { if (inFs()) toggleFull(); else closePlayer(); }
+    else if ((k === 'h' || k === 'H') && inFs()) { if (fsHidden) fsShow(); else fsHide(); }
+    else if (k === ' ' || k === 'k') toggle();
+    else if (k === 'ArrowLeft') seek(-SKIP);
+    else if (k === 'ArrowRight') seek(SKIP);
+    else if (k === 'Home') { if (video.duration) video.currentTime = 0; }
+    else if (k === 'End') { if (video.duration) video.currentTime = Math.max(0, video.duration - 0.1); }
+    else if (k === 'ArrowUp') setSpeed(SPEEDS[Math.min(SPEEDS.length - 1, i + 1)]);
+    else if (k === 'ArrowDown') setSpeed(SPEEDS[Math.max(0, i - 1)]);
+    else if (k === 'm' || k === 'M') video.muted = !video.muted;
+    else if ((k === 'l' || k === 'L') && !isImage()) toggleLoop();
+    else if (k === 'n' || k === 'N') step(1);
+    else if (k === 'p' || k === 'P') step(-1);
+    else if ((k === 'f' || k === 'F') && !isImage()) toggleFull();
+    else if (k === 'Delete') deleteClip();
+    else if (k === 'u' || k === 'U') keepClip();
+    else if (k === '[' && !isImage()) stepSkip(-1);
+    else if (k === ']' && !isImage()) stepSkip(1);
+    else used = false;
+    if (used) { ev.preventDefault(); ev.stopPropagation(); }
+  }, true);
+  setSpeed(1); autoIcon(); loopIcon(); muteIcon();
+
+  // ---------------------------------------------------------------- hover preview
+  // Resting the pointer on a clip's icon for half a second shows its first frame (a picture: the picture) beside it. Once one
+  // is showing, moving straight on to another icon shows that one at once (until the pointer has been off the icons
+  // for WARM_MS).
+  var HOVER_MS = 500, WARM_MS = 800, warmUntil = 0, hov = $('#fr-hover'), hvid = hov.querySelector('video'), himg = hov.querySelector('img'), hmsg = hov.querySelector('.fr-hover-msg');
+  var hoverTimer = null, hoverLi = null;
+  function mediaUrl(path) { return '/plugins/nvr-footage-retention/include/media.php?' + new URLSearchParams({ JOB: B.job, PATH: path }).toString(); }
+  function hideHover() {
+    clearTimeout(hoverTimer); hoverTimer = null; hoverLi = null;
+    if (hov.style.display === 'block') warmUntil = Date.now() + WARM_MS;
+    hov.style.display = 'none';
+    hvid.removeAttribute('src'); hvid.load(); himg.removeAttribute('src');
+  }
+  function placeHover(li) {
+    var r = li.querySelector('.fr-icon').getBoundingClientRect(), w = 328, h = 188;
+    var x = Math.min(window.innerWidth - w - 8, Math.max(8, r.left));
+    var y = r.bottom + 6 + h > window.innerHeight ? r.top - h - 6 : r.bottom + 6;
+    hov.style.left = x + 'px'; hov.style.top = Math.max(8, y) + 'px';
+  }
+  function showHover(li) {
+    if (pmodal.classList.contains('open') || !li.isConnected) return;
+    var path = li.getAttribute('data-path'), src = mediaUrl(path);
+    hmsg.textContent = 'loading...'; hmsg.style.display = '';
+    if (IMG_RE.test(path)) {
+      hvid.style.display = 'none'; himg.style.display = '';
+      himg.onload = function () { hmsg.style.display = 'none'; };
+      himg.onerror = function () { hmsg.textContent = 'no preview'; };
+      himg.src = src;
+    } else {
+      himg.style.display = 'none'; hvid.style.display = '';
+      hvid.onloadeddata = function () { hmsg.style.display = 'none'; };
+      hvid.onerror = function () { if (hvid.getAttribute('src')) hmsg.textContent = 'no preview (the browser can\'t play this video)'; };
+      hvid.src = src + '#t=0.1';   // the media fragment makes the browser show that frame
+    }
+    placeHover(li);
+    hov.style.display = 'block';
+  }
+  bbody.addEventListener('mouseover', function (ev) {
+    var ico = ev.target.closest('li.fr-media > .fr-node .fr-icon'); if (!ico) return;
+    var li = ico.closest('li');
+    if (li === hoverLi) return;
+    hideHover();
+    hoverLi = li;
+    if (Date.now() < warmUntil) { showHover(li); return; }
+    hoverTimer = setTimeout(function () { if (hoverLi === li) showHover(li); }, HOVER_MS);
+  });
+  bbody.addEventListener('mouseout', function (ev) {
+    var ico = ev.target.closest('li.fr-media > .fr-node .fr-icon');
+    if (ico && !ico.contains(ev.relatedTarget)) hideHover();
+  });
+  bbody.addEventListener('scroll', function () { hideHover(); warmUntil = 0; });
+  bbody.addEventListener('mousedown', function () { hideHover(); warmUntil = 0; });
+
+  refresh();
+})();
+</script>

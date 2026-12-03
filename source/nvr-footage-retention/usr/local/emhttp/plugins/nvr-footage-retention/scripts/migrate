@@ -1,0 +1,49 @@
+#!/bin/bash
+# Moves the settings of this plugin's old name, footage-retention, to nvr-footage-retention, then removes the old
+# plugin so the two never run side by side. Run by the .plg on install; does nothing once there is nothing to move.
+#
+# Copied, never overwriting what the new name already has: jobs/, state/, keep/ and the global settings
+# (footage-retention.cfg, renamed nvr-footage-retention.cfg); the log is appended to the new log. The old settings
+# folder is deleted only after everything in it was copied. Footage is never touched.
+# NVR_FR_MIGRATE_ROOT puts every path under another folder (the tests use it).
+set -u
+R=${NVR_FR_MIGRATE_ROOT:-}
+OLD=footage-retention NEW=nvr-footage-retention
+OCFG=$R/boot/config/plugins/$OLD NCFG=$R/boot/config/plugins/$NEW
+
+if [ ! -d "$OCFG" ] && [ ! -e "$R/boot/config/plugins/$OLD.plg" ] && ! ls "$R/var/log/packages/$OLD"-[0-9]* >/dev/null 2>&1; then
+  exit 0
+fi
+
+jobs=0
+if [ -d "$OCFG" ]; then
+  for d in jobs state keep; do
+    [ -d "$OCFG/$d" ] || continue
+    mkdir -p "$NCFG/$d" || exit 1
+    for f in "$OCFG/$d"/*; do
+      [ -f "$f" ] || continue
+      if [ ! -e "$NCFG/$d/${f##*/}" ]; then
+        cp -p -- "$f" "$NCFG/$d/" || { echo "could not copy $f: the old settings are left in $OCFG" >&2; exit 1; }
+        [ "$d" != jobs ] || jobs=$((jobs + 1))
+      fi
+    done
+  done
+  if [ -f "$OCFG/$OLD.cfg" ] && [ ! -e "$NCFG/$NEW.cfg" ]; then
+    if ! { mkdir -p "$NCFG" && cp -p -- "$OCFG/$OLD.cfg" "$NCFG/$NEW.cfg"; }; then echo "could not copy $OCFG/$OLD.cfg" >&2; exit 1; fi
+  fi
+fi
+
+# The old plugin: its package (the engine, the page), command, boot-time .plg, cron file, run files and log.
+for p in "$R/var/log/packages/$OLD"-[0-9]*; do
+  [ -e "$p" ] || continue
+  if [ -z "$R" ] && command -v removepkg >/dev/null; then removepkg "${p##*/}" >/dev/null 2>&1 || true; else rm -f "$p"; fi
+done
+rm -rf "$R/usr/local/emhttp/plugins/$OLD"
+rm -f "$R/usr/local/sbin/$OLD" "$R/boot/config/plugins/$OLD.plg" "$R/var/log/plugins/$OLD.plg"
+rm -rf "$R/var/run/$OLD"
+if [ -f "$R/var/log/$OLD.log" ]; then
+  cat "$R/var/log/$OLD.log" >> "$R/var/log/$NEW.log" 2>/dev/null && rm -f "$R/var/log/$OLD.log"
+fi
+rm -rf "$OCFG"   # everything worth keeping was copied above (and the old cron file goes with it)
+
+echo "moved the settings of $OLD ($jobs job(s)) to $NEW and removed the old plugin"

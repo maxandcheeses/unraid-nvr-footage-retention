@@ -1,0 +1,85 @@
+<?xml version="1.0" standalone="yes"?>
+
+<!DOCTYPE PLUGIN [
+<!ENTITY name      "nvr-footage-retention">
+<!ENTITY author    "Maxwell Luong">
+<!ENTITY version   "2026.12.02">
+<!ENTITY pluginURL "https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/nvr-footage-retention.plg">
+<!-- The .txz is attached as a GitHub Release asset (tag vVERSION), not committed to main. -->
+<!ENTITY pkgURL    "https://github.com/maxandcheeses/unraid-nvr-footage-retention/releases/download/v&version;/&name;-&version;-noarch.txz">
+<!ENTITY pkgMD5    "">
+]>
+
+<PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="&pluginURL;" launch="Settings/NVRFootageRetention" icon="video-camera" min="6.12.0">
+
+  <CHANGES>
+###&version;
+- Initial release of NVR Footage Retention. Each job watches one folder of camera
+  recordings, such as the folder an NVR backs up to over SMB, and deletes the
+  oldest recordings first when the folder passes its size limit, the disk
+  runs low on free space, or footage passes a maximum age.
+- Recordings are ordered by the date and time in their file names (as UniFi
+  Protect and many NVRs write them), then a date in their folder names, then
+  their modified time, so files uploaded late or out of order are handled.
+- Safety: footage from the last day (adjustable) and files still being
+  written are never deleted, only files under the job's folder are touched,
+  and Preview shows exactly what a check would delete.
+- Each card shows the folder's size against its limit, the disk's free
+  space, how many days of footage are kept, the daily recording rate and how
+  many days the limits leave room for.
+- Notifications for errors (once when they start and once when they clear)
+  and, optionally, every purge. Email goes to the recipients set in Unraid.
+- Keep: mark files or folders in Browse to keep them from every purge (a
+  kept folder covers what is written to it later). Kept items can't be
+  deleted by hand either, and are listed with their size, each with Stop
+  keeping.
+- Browse has a right-click menu on files and folders: preview, select or
+  unselect, keep or stop keeping, and delete. Show filters the tree to only
+  kept items or hides them; Sort lists the oldest or the newest first. Unticking an item inside a ticked folder keeps
+  the rest of the folder selected. On a phone, Browse fills the screen and press and hold opens the menu. Changes to what is kept are logged only at the Everything log level. Playing the next clip automatically starts off each time the player opens. How far the player skips back and forward is a setting (Footage preview), changeable in the player for one Browse session. Whether a clip starts playing when it opens is a setting too (on by default), and so is opening muted (yes by default). Recording time formats: each job picks how its NVR writes the time in file names (UniFi Protect by default), from built-in formats or your own, added in Settings, where Test tries a format on a real folder and passes only if it reads every file (hidden ones aside). A job notifies, as an error by default or as information, when it finds footage whose names its time format can't read; it still runs, ordering those files by folder date or modified time. The player can loop a clip; in full screen the video fills the screen and its controls float over it and hide.
+- Settings, User Utilities, NVR Footage Retention; command line: nvr-footage-retention
+  list, status, check, run, preview, keep and apply-schedule.
+- Renamed from footage-retention (Footage Retention): installing moves its
+  jobs, state, kept items, settings and log over, and removes the old plugin.
+  The page is now Settings, User Utilities, NVR Footage Retention.
+  </CHANGES>
+
+  <FILE Name="/boot/config/plugins/&name;/&name;-&version;-noarch.txz" Min="6.12.0">
+    <URL>&pkgURL;</URL>
+    <MD5>&pkgMD5;</MD5>
+  </FILE>
+
+  <FILE Run="/bin/bash">
+    <INLINE>
+set -e
+# Remove older package versions left on the flash drive.
+find /boot/config/plugins/&name; -maxdepth 1 -name '&name;-*-noarch.txz' ! -name '&name;-&version;-noarch.txz' -delete
+
+upgradepkg --install-new --reinstall /boot/config/plugins/&name;/&name;-&version;-noarch.txz
+ln -sf /usr/local/emhttp/plugins/&name;/scripts/&name; /usr/local/sbin/&name;
+mkdir -p /boot/config/plugins/&name;/jobs /boot/config/plugins/&name;/state
+# The plugin was called footage-retention: move its jobs and settings here and remove it.
+/usr/local/emhttp/plugins/&name;/scripts/migrate || echo "warning: the settings of footage-retention could not all be moved; they are left where they were"
+
+/usr/local/emhttp/plugins/&name;/scripts/&name; apply-schedule || true
+# update_cron only merges the cron files of plugins listed in /var/log/plugins, and the plugin manager lists this
+# one after this script ends: merge again once it is listed, or a first install schedules nothing.
+setsid bash -c 'for i in $(seq 60); do [ -e /var/log/plugins/&name;.plg ] &amp;&amp; break; sleep 1; done; /usr/local/sbin/update_cron' &gt;/dev/null 2&gt;&amp;1 &lt; /dev/null &amp;
+echo "&name; &version; installed - add a job in Settings, User Utilities, NVR Footage Retention"
+    </INLINE>
+  </FILE>
+
+  <FILE Run="/bin/bash" Method="remove">
+    <INLINE>
+removepkg &name;-&version;-noarch || true
+rm -f /usr/local/sbin/&name;
+rm -f /boot/config/plugins/&name;/&name;.cron /boot/config/plugins/&name;/*.txz
+/usr/local/sbin/update_cron || true
+rm -rf /var/run/&name;
+# Jobs are kept so a reinstall picks them up; footage is never touched.
+#   Delete the settings with: rm -rf /boot/config/plugins/&name;
+echo "&name; removed (jobs kept in /boot/config/plugins/&name;/jobs)"
+    </INLINE>
+  </FILE>
+
+</PLUGIN>
