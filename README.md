@@ -9,6 +9,16 @@ Recent footage and anything you mark **Keep** are never deleted, and **Preview**
 before it does. **Browse** lets you look through the recordings, play them in the browser, and keep or delete
 them by hand.
 
+![Jobs: each card shows the folder against its limits, the footage kept and the last check](docs/screenshots/jobs.png)
+
+| Browse the recordings | Preview a clip |
+|---|---|
+| ![Browse: the folder's recordings by day and camera, with kept items marked](docs/screenshots/browse.png) | ![The preview player](docs/screenshots/preview.png) |
+| **Edit a job** | **Test a recording time format** |
+| ![The job editor](docs/screenshots/editor.png) | ![Recording time formats, with a format tested on a folder](docs/screenshots/time-formats.png) |
+
+*Screenshots show example data.*
+
 ## Install
 
 Plugins → Install Plugin, and paste:
