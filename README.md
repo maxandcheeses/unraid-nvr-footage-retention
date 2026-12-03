@@ -176,7 +176,7 @@ Footage statistics are updated by each check and each Preview. Free space is liv
 - Tick files or folders to select them (or click anywhere on the row that doesn't do something else: its date, size
   or the space between); a ticked folder includes everything in it. Unticking something inside a
   ticked folder unselects only the folder: everything else in it stays selected. A folder with only some of its
-  contents selected shows a part-ticked box; clicking it (or **Unselect all in folder** in the right-click menu)
+  contents selected shows a part-ticked box; clicking it
   unselects everything under it. **Select all** ticks everything, **Select none** clears it. **Delete selected** permanently deletes the selection after asking. It deletes only
   regular files inside the job's folder (never through links or into other disks), then the folders left empty.
   *Always keep the last* doesn't apply here: you chose the files.
@@ -199,7 +199,7 @@ Footage statistics are updated by each check and each Preview. Free space is liv
   It only hides rows: folder sizes and counts still include everything. **Select all** and **Expand all** act on what
   is showing.
 - Right-click a file or folder (on a phone or tablet: press and hold it) for a menu that acts on that one item: **Preview** (videos and pictures), **Open/Close
-  folder**, **Select** or **Unselect**, **Keep** or **Stop keeping**, and **Delete** (asks first). What can't apply is
+  folder**, **Keep** or **Stop keeping**, and **Delete** (asks first). What can't apply is
   greyed out, with the reason in its tooltip; **Keep** and **Stop keeping** have tooltips saying what they do (an item kept with its folder, say). Arrow keys move through the menu; Esc closes it.
 - Rest the pointer on a video's or picture's icon for half a second to see its first frame; moving straight on to
   another icon shows that one at once.

@@ -1333,8 +1333,8 @@ $frCsrf = $var['csrf_token'] ?? '';
   };
 
   // ---------------------------------------------------------------- browse: right-click menu
-  // Right-clicking a file or folder offers what can be done to that one item: preview (videos and pictures), select or
-  // unselect, keep or stop keeping, delete. Items that can't apply are shown disabled with the reason.
+  // Right-clicking a file or folder offers what can be done to that one item: preview (videos and pictures), open or
+  // close a folder, keep or stop keeping, delete. Items that can't apply are shown disabled with the reason.
   var ctx = $('#fr-ctx'), ctxLi = null;
   // A greyed-out item is marked fr-off rather than disabled, so its tooltip (why) still shows on hover.
   function ctxItem(act, icon, label, off, why, cls) {
@@ -1352,16 +1352,14 @@ $frCsrf = $var['csrf_token'] ?? '';
   function openCtx(li, x, y) {
     closeCtx(); hideHover();
     var p = li.getAttribute('data-path'), info = B.info[p] || {}, dir = li.classList.contains('fr-dir');
-    var inhSel = selectedBy(p), own = isKept(p), kept = !!info.kept, holds = info.holds || 0;
+    var own = isKept(p), kept = !!info.kept, holds = info.holds || 0;
     var keepBy = kept && !own ? B.keep.filter(function (k) { return under(p, k.path); }).map(function (k) { return k.path; })[0] : '';
     var h = '<div class="fr-ctx-head" title="' + esc(p) + '">' + esc(p.split('/').pop()) + '</div>';
-    if (li.classList.contains('fr-media')) h += ctxItem('preview', 'fa-play-circle', 'Preview') + '<hr>';
-    if (dir) h += ctxItem('toggle', li.classList.contains('fr-open') ? 'fa-folder' : 'fa-folder-open', li.classList.contains('fr-open') ? 'Close folder' : 'Open folder');
-    var whole = !!B.sel[p] || inhSel, some = !whole && selectedUnder(p);
-    if (!whole) h += ctxItem('select', 'fa-check-square-o', some ? 'Select all in folder' : 'Select');
-    if (whole || some) h += ctxItem('unselect', 'fa-square-o', some ? 'Unselect all in folder' : 'Unselect', false,
-      inhSel ? 'Unselects its folder; everything else in the folder stays selected' : '');
-    h += '<hr>';
+    // Groups of items, with a divider only between groups that have any (selecting is done with the tick boxes).
+    var first = '';
+    if (li.classList.contains('fr-media')) first += ctxItem('preview', 'fa-play-circle', 'Preview');
+    if (dir) first += ctxItem('toggle', li.classList.contains('fr-open') ? 'fa-folder' : 'fa-folder-open', li.classList.contains('fr-open') ? 'Close folder' : 'Open folder');
+    if (first) h += first + '<hr>';
     h += own ? ctxItem('unkeep', 'fa-unlock', 'Stop keeping', false, TIPS.unkeep)
       : kept ? ctxItem('unkeep', 'fa-unlock', 'Stop keeping', true, 'Kept with its folder ' + keepBy + ': stop keeping the folder instead.')
       : ctxItem('keep', 'fa-lock', 'Keep', false, TIPS.keep);
@@ -1374,7 +1372,7 @@ $frCsrf = $var['csrf_token'] ?? '';
     var w = ctx.offsetWidth, ht = ctx.offsetHeight;
     ctx.style.left = Math.max(4, Math.min(x, window.innerWidth - w - 4)) + 'px';
     ctx.style.top = Math.max(4, y + ht > window.innerHeight - 4 ? y - ht : y) + 'px';
-    var first = ctx.querySelector('button:not(.fr-off)'); if (first) first.focus({ preventScroll: true });
+    var btn = ctx.querySelector('button:not(.fr-off)'); if (btn) btn.focus({ preventScroll: true });
   }
   bbody.addEventListener('contextmenu', function (ev) {
     var li = ev.target.closest('li[data-path]'); if (!li) return;
@@ -1388,8 +1386,6 @@ $frCsrf = $var['csrf_token'] ?? '';
     closeCtx();
     if (act === 'preview') openPlayer(li);
     else if (act === 'toggle') { if (li.classList.contains('fr-open')) closeDir(li); else openDir(li); }
-    else if (act === 'select') setSel(p, true);
-    else if (act === 'unselect') setSel(p, false);
     else if (act === 'keep') setKeep('add', [p]);
     else if (act === 'unkeep') setKeep('remove', [p]);
     else if (act === 'delete') deleteItems([p], p.split('/').pop() + ' (' + (info.dir ? info.files.toLocaleString() + (info.files === 1 ? ' file, ' : ' files, ') : '') + size(info.bytes) + ')');

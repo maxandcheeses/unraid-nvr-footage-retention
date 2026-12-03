@@ -33,8 +33,8 @@
   kept folder covers what is written to it later). Kept items can't be
   deleted by hand either, and are listed with their size, each with Stop
   keeping.
-- Browse has a right-click menu on files and folders: preview, select or
-  unselect, keep or stop keeping, and delete. Show filters the tree to only
+- Browse has a right-click menu on files and folders: preview, open or
+  close, keep or stop keeping, and delete (tick the boxes to select). Show filters the tree to only
   kept items or hides them; Sort lists the oldest or the newest first. Unticking an item inside a ticked folder keeps
   the rest of the folder selected. On a phone, Browse fills the screen and press and hold opens the menu. Changes to what is kept are logged only at the Everything log level. Playing the next clip automatically starts off each time the player opens. How far the player skips back and forward is a setting (Footage preview), changeable in the player for one Browse session. Whether a clip starts playing when it opens is a setting too (on by default), and so is opening muted (yes by default). Recording time formats: each job picks how its NVR writes the time in file names (UniFi Protect by default), from built-in formats or your own, added in Settings, where Test tries a format on a real folder and passes only if it reads every file (hidden ones aside). A job notifies, as an error by default or as information, when it finds footage whose names its time format can't read; it still runs, ordering those files by folder date or modified time. The player can loop a clip; in full screen the video fills the screen and its controls float over it and hide.
 - Settings, User Utilities, NVR Footage Retention; command line: nvr-footage-retention
