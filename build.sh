@@ -4,7 +4,7 @@
 set -euo pipefail
 
 NAME="nvr-footage-retention"
-VERSION="2026.12.02"
+VERSION="2026.12.03"
 PKG="${NAME}-${VERSION}-noarch.txz"
 SRC="source/${NAME}"
 PLG="${NAME}.plg"
