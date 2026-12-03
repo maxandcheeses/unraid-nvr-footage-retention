@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <rect width="128" height="128" rx="24" fill="#ff8c2f"/>
+  <!-- a video camera -->
+  <rect x="20" y="42" width="62" height="44" rx="8" fill="#fff"/>
+  <path d="M84 56 L108 42 V86 L84 72 Z" fill="#fff"/>
+  <!-- a clock face on the camera: footage kept for a time -->
+  <circle cx="51" cy="64" r="14" fill="#ff8c2f"/>
+  <path d="M51 55 V64 L58 68" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

@@ -5,12 +5,13 @@
 <!ENTITY author    "Maxwell Luong">
 <!ENTITY version   "2026.12.03">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/nvr-footage-retention.plg">
+<!ENTITY supportURL "https://github.com/maxandcheeses/unraid-nvr-footage-retention/issues">
 <!-- The .txz is attached as a GitHub Release asset (tag vVERSION), not committed to main. -->
 <!ENTITY pkgURL    "https://github.com/maxandcheeses/unraid-nvr-footage-retention/releases/download/v&version;/&name;-&version;-noarch.txz">
 <!ENTITY pkgMD5    "30b5da68cce4b09a16c93370b5dc0323">
 ]>
 
-<PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="&pluginURL;" launch="Settings/NVRFootageRetention" icon="video-camera" min="6.12.0">
+<PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="&pluginURL;" support="&supportURL;" launch="Settings/NVRFootageRetention" icon="video-camera" min="6.12.0">
 
   <CHANGES>
 ###&version;

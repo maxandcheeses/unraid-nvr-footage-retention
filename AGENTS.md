@@ -25,6 +25,10 @@ source/nvr-footage-retention/ files installed onto Unraid, mirroring their targe
     scripts/nvr-footage-retention  the engine (bash + gawk); linked to /usr/local/sbin/nvr-footage-retention by the .plg
     README.md             description shown on Unraid's Plugins page
 tests/                    run.sh (entry point), container.sh, smoke.sh, parity.sh, page.test.js
+ca_profile.xml            Community Applications: the repository's profile (CA reads this repo as a template repo)
+plugins/nvr-footage-retention.xml  Community Applications: the plugin's listing; its PluginURL must equal the .plg's pluginURL
+icon.svg                  the icon the CA profile and listing use
+docs/screenshots/         README and CA listing screenshots, taken with made-up demo data, never a user's own
 .claude/agents/release-manager.md   release workflow (version bump, build, tag, GitHub release)
 ```
 

@@ -21,7 +21,7 @@ them by hand.
 
 ## Install
 
-Plugins → Install Plugin, and paste:
+From **Apps** (Community Applications), search for *NVR Footage Retention*. Or Plugins → Install Plugin, and paste:
 
 ```
 https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/nvr-footage-retention.plg

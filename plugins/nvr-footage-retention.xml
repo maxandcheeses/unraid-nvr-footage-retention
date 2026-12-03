@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Plugin>
+  <Name>NVR Footage Retention</Name>
+  <Overview>Many NVRs and camera systems can copy recordings to a NAS share but never delete them, so the share fills up and the copies stop (UniFi Protect's backup to an SMB share is one). NVR Footage Retention watches such a folder and deletes the oldest recordings first, by the recording time in their names, when the folder passes a size limit, its disk runs low on free space, or footage passes a maximum age. Recent footage and anything you mark Keep are never deleted, and Preview shows what a check would delete before it does. Browse lets you look through the recordings, play them in the browser, and keep or delete them by hand. Time formats for other NVRs can be added and tested on a folder. Notifications go through Unraid's own settings.</Overview>
+  <PluginURL>https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/nvr-footage-retention.plg</PluginURL>
+  <PluginAuthor>Maxwell Luong</PluginAuthor>
+  <Support>https://github.com/maxandcheeses/unraid-nvr-footage-retention/issues</Support>
+  <Project>https://github.com/maxandcheeses/unraid-nvr-footage-retention</Project>
+  <ReadMe>https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/README.md</ReadMe>
+  <Category>Tools:Utilities Backup:</Category>
+  <MinVer>6.12.0</MinVer>
+  <IconFA>video-camera</IconFA>
+  <Icon>https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/icon.svg</Icon>
+  <License>GPLv3</License>
+  <Screenshot>https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/docs/screenshots/jobs.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/docs/screenshots/browse.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/docs/screenshots/preview.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/docs/screenshots/editor.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/docs/screenshots/time-formats.png</Screenshot>
+</Plugin>
