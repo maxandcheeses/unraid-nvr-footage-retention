@@ -248,6 +248,12 @@ The log is on the plugin's page and in `/var/log/nvr-footage-retention.log` (als
 
 Removing the plugin keeps the jobs, so a reinstall picks them up. It never touches footage.
 
+## Support the project
+
+If the plugin saves you some disk space and some worry, you can buy me a coffee:
+
+[![Buy me a coffee](https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20coffee&emoji=%F0%9F%A4%96&slug=maxwellluong&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff)](https://www.buymeacoffee.com/maxwellluong)
+
 ## License
 
 Copyright (C) 2026 Maxwell Luong. NVR Footage Retention is free software: you can redistribute it and/or modify

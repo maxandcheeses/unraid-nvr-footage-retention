@@ -11,6 +11,8 @@
   <MinVer>6.12.0</MinVer>
   <IconFA>video-camera</IconFA>
   <Icon>https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/icon.svg</Icon>
+  <DonateLink>https://www.buymeacoffee.com/maxwellluong</DonateLink>
+  <DonateText>Buy me a coffee</DonateText>
   <License>GPLv3</License>
   <Screenshot>https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/docs/screenshots/jobs.png</Screenshot>
   <Screenshot>https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/docs/screenshots/browse.png</Screenshot>

@@ -2,5 +2,7 @@
 <CommunityApplications>
   <Profile>NVR Footage Retention, an Unraid plugin that keeps the folder an NVR or camera system backs up to (UniFi Protect over SMB, for one) within a size limit, a minimum of free space and a maximum age, by deleting the oldest recordings first. Recent footage and anything marked Keep are never deleted. Questions and problems: open an issue on GitHub.</Profile>
   <Icon>https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/icon.svg</Icon>
+  <DonateLink>https://www.buymeacoffee.com/maxwellluong</DonateLink>
+  <DonateText>Buy me a coffee</DonateText>
   <WebPage>https://github.com/maxandcheeses/unraid-nvr-footage-retention</WebPage>
 </CommunityApplications>
