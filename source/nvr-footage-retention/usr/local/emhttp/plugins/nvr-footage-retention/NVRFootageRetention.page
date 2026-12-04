@@ -35,6 +35,7 @@ $frCsrf = $var['csrf_token'] ?? '';
 #nvr-footage-retention .fr-tfmt { width: auto; border-collapse: collapse; margin: 0.4em 0; }
 #nvr-footage-retention .fr-tfmt th, #nvr-footage-retention .fr-tfmt td { padding: 3px 14px 3px 0; text-align: left; font-weight: normal; border: 0; background: none; vertical-align: middle; }
 #nvr-footage-retention .fr-tfmt th { color: #888; font-size: 0.9em; }
+#nvr-footage-retention .fr-tfmt th #fr-tf-add { margin: 0; padding: 2px 10px; font-size: 0.85em; min-width: 7em; }   /* at the top of the list, over the row buttons; new rows appear just under it */
 #nvr-footage-retention .fr-tfmt td.fr-ex { color: #888; font-size: 0.9em; }
 #nvr-footage-retention .fr-tfmt tr.fr-tf-tool td { border-top: 1px dashed rgba(128,128,128,0.4); padding-top: 6px; }
 #nvr-footage-retention .fr-tfmt tr.fr-tf-dirrow td { vertical-align: top; padding-top: 6px; }   /* the catch-all and the test folder, set apart */
@@ -523,7 +524,7 @@ $frCsrf = $var['csrf_token'] ?? '';
 <div class="fr-intro">How the recording time is written in file names, so the oldest footage is deleted first. Each job
   picks one (Edit &rarr; Advanced). Add your own if your NVR names files differently.</div>
 <dl><dt>Formats:</dt><dd><div class="fr-tf-box">
-<table class="fr-tfmt"><thead><tr><th>Name</th><th>Format</th><th>Example</th><th></th></tr></thead><tbody id="fr-tf-rows"></tbody>
+<table class="fr-tfmt"><thead><tr><th>Name</th><th>Format</th><th>Example</th><th><input type="button" id="fr-tf-add" value="Add format"></th></tr></thead><tbody id="fr-tf-rows"></tbody>
 <tbody><tr class="fr-tf-tool"><td>Any built-in format</td><td colspan="2"><span class="fr-sub">any of the formats above that are in the file name (and similar)</span></td>
   <td><input type="button" class="fr-tf-test" value="Test" data-fmt=""><span class="fr-sub">built in</span></td></tr>
 <tr class="fr-tf-dirrow"><td>Test on the folder</td><td colspan="3"><div class="fr-pathbox"><input type="text" id="fr-tf-dir" spellcheck="false" autocomplete="off" placeholder="click to browse, or type a path"
@@ -534,7 +535,7 @@ $frCsrf = $var['csrf_token'] ?? '';
   <code>{mm}</code> minutes, <code>{ss}</code> seconds, <code>{ap}</code> am/pm, <code>{*}</code> any text
   (<code>{M}</code>, <code>{D}</code>, <code>{h}</code>: one or two digits). Add <code>/</code> to read part from folders, e.g.
   <code>{YYYY}/{MM}/{DD}/{hh}</code></span></dd></dl>
-<dl><dt>&nbsp;</dt><dd><div class="fr-nbtns"><input type="button" id="fr-tf-add" value="Add format"><input type="button" id="fr-tf-apply" value="Apply" disabled><input type="button" id="fr-tf-reset" value="Reset" disabled></div></dd></dl>
+<dl><dt>&nbsp;</dt><dd><div class="fr-nbtns"><input type="button" id="fr-tf-apply" value="Apply" disabled><input type="button" id="fr-tf-reset" value="Reset" disabled></div></dd></dl>
 </div>
 
 <div class="fr-section fr-head"><span class="fr-grow">Log</span><input type="button" id="fr-log-clear" value="Clear log"></div>
