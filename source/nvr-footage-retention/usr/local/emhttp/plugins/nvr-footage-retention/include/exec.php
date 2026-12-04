@@ -340,6 +340,19 @@ case 'save-job':
     echo json_encode(['ok' => true, 'job' => $j, 'warning' => $chk['ok'] ? '' : $chk['output'], 'schedule' => $sched['output']]);
     break;
 
+case 'set-enabled':   // the job menu's Disable / Enable: only ENABLED changes. A job that needs attention can be
+                      // enabled: it stays unscheduled and shows red until fixed, but its error notifications resume
+    $j = need_job();
+    $on = ($_POST['ENABLED'] ?? '') === 'yes';
+    if (!$on && ($_POST['ENABLED'] ?? '') !== 'no') fail('invalid enabled value');
+    $file = JOB_DIR . "/$j.cfg";
+    $c = read_conf($file, JOB_DEFAULTS);
+    $c['ENABLED'] = $on ? 'yes' : 'no';
+    write_conf($file, $c, JOB_DEFAULTS);
+    script(['apply-schedule']);
+    echo json_encode(['ok' => true]);
+    break;
+
 case 'delete-job':
     $j = need_job();
     if (running($j)) fail("$j is running; try again when it has finished");
@@ -359,6 +372,7 @@ case 'start':
     if ($args === null) fail('invalid mode');
     if (!array_started()) fail("The array isn't started");
     if (running($j)) fail("$j is already running");
+    if ($mode === 'run' && read_conf(JOB_DIR . "/$j.cfg", JOB_DEFAULTS)['ENABLED'] !== 'yes') fail("$j is disabled: enable it from its menu first");
     @mkdir(RUN_DIR, 0755, true);
     file_put_contents(RUN_DIR . "/$j.mode", $mode === 'run' ? 'run' : 'preview');
     $cmd = escapeshellarg(SCRIPT) . ' ' . implode(' ', array_map('escapeshellarg', $args));

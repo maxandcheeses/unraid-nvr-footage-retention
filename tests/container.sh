@@ -106,14 +106,21 @@ sed -i 's/^TIME_FORMAT=.*//' $CFG/jobs/ct.cfg; echo 'TIME_FORMAT="cams-eu"' >> $
 check "a job can use it"                           bash -c '"$0" check ct | grep -qx ok' "$FR"
 check "a format a job uses can't be removed"       grep -q 'used by the job ct' <<<"$(php_post '{"action":"save-formats","FORMATS":"[]"}')"
 check "a job naming no format is refused"          bash -c "sed -i 's/^TIME_FORMAT=.*/TIME_FORMAT=\"gone\"/' $CFG/jobs/ct.cfg; \"\$0\" check ct 2>&1 | grep -q \"time format 'gone' doesn't exist\"" "$FR"
-# An enabled job whose format is gone is turned off, failed, with an error notification (here: by its own check).
-sed -i 's/^ENABLED=.*/ENABLED="yes"/' $CFG/jobs/ct.cfg
+# A job needing attention (here: its format gone) stays enabled but isn't run or scheduled; it notifies once when
+# found, and each time the plugin loads; a disabled one doesn't.
+sed -i '/^ENABLED=/d' $CFG/jobs/ct.cfg; echo 'ENABLED="yes"' >> $CFG/jobs/ct.cfg; rm -f $CFG/state/ct.state
 LOST=$(sent run ct)
-check "a lost format turns the job off"            grep -q '^ENABLED="no"' $CFG/jobs/ct.cfg
-check "and marks it failed"                        grep -q '^LAST_RESULT="failed"' $CFG/state/ct.state
-check "with an error notification"                 grep -q -- "-i alert .*turned off.*time format 'gone' no longer exists" <<<"$LOST"
-sed -i 's/^ENABLED=.*/ENABLED="yes"/' $CFG/jobs/ct.cfg
-check "apply-schedule turns it off too"            bash -c "\"\$0\" apply-schedule >/dev/null; grep -q '^ENABLED=\"no\"' $CFG/jobs/ct.cfg" "$FR"
+check "a job needing attention stays enabled"      grep -q '^ENABLED="yes"' $CFG/jobs/ct.cfg
+check "and isn't run, but marked failed"           grep -q '^LAST_SUMMARY="settings: the time format' $CFG/state/ct.state
+check "with an error notification"                 grep -q -- "-i alert .*ct needs attention.*time format 'gone' doesn't exist" <<<"$LOST"
+check "only once while it stays the same"          bash -c '! grep -q "needs attention" <<<"$0"' "$(sent run ct)"
+check "and isn't scheduled"                        bash -c "\"\$0\" apply-schedule >/dev/null; ! grep -q ' run ct ' $CFG/nvr-footage-retention.cron 2>/dev/null" "$FR"
+check "it reminds each time the plugin loads"      grep -q -- "ct needs attention" <<<"$(sent startup)"
+check "and again at the next load"                 grep -q -- "ct needs attention" <<<"$(sent startup)"
+sed -i 's/^ENABLED=.*/ENABLED="no"/' $CFG/jobs/ct.cfg
+check "a disabled one doesn't"                     bash -c '! grep -q "needs attention" <<<"$0"' "$(sent startup)"
+check "it can be enabled again"                   grep -q '"ok":true' <<<"$(php_post '{"action":"set-enabled","JOB":"ct","ENABLED":"yes"}')"
+check "but still isn't scheduled"                  bash -c "grep -q '^ENABLED=\"yes\"' $CFG/jobs/ct.cfg && ! grep -q ' run ct ' $CFG/nvr-footage-retention.cron 2>/dev/null"
 sed -i 's/^TIME_FORMAT=.*//' $CFG/jobs/ct.cfg
 check "once unused it can be removed"              bash -c "$(declare -f php_post); P=$P; php_post '{\"action\":\"save-formats\",\"FORMATS\":\"[]\"}' | grep -q ok && test ! -e $CFG/time-formats.list"
 mkdir -p /mnt/testpool/tf/2026-12-01 /mnt/testpool/tf/.thumbs; : > "/mnt/testpool/tf/cam_02.12.2026-20h22m57s.mp4"; : > /mnt/testpool/tf/other.mp4; : > /mnt/testpool/tf/2026-12-01/x.mp4
@@ -290,6 +297,11 @@ check "saving schedules it"                        grep -q ' run web ' $CFG/nvr-
 check "a duplicate name is refused"                grep -q 'already exists' <<<"$(php_post '{"action":"save-job","NEW":"1","JOB":"web","DISK":"testpool","FOLDER":"cams","MAX_AGE_DAYS":"9"}')"
 php_post '{"action":"start","JOB":"web","MODE":"preview"}' >/dev/null; sleep 2
 check "preview started from the page has output"   grep -q 'Preview - nothing is deleted' /var/run/nvr-footage-retention/web.out
+check "Disable turns it off"                       bash -c "$(declare -f php_post); P=$P; php_post '{\"action\":\"set-enabled\",\"JOB\":\"web\",\"ENABLED\":\"no\"}' | grep -q ok && grep -q '^ENABLED=\"no\"' $CFG/jobs/web.cfg"
+check "and takes it off the schedule"              bash -c "! grep -q ' run web ' $CFG/nvr-footage-retention.cron 2>/dev/null"
+check "and Run is refused"                         grep -q 'web is disabled' <<<"$(php_post '{"action":"start","JOB":"web","MODE":"run"}')"
+check "with its other settings kept"               grep -q '^MATCH="\*.mp4;\*.jpg"' $CFG/jobs/web.cfg
+check "Enable puts it back on the schedule"        bash -c "$(declare -f php_post); P=$P; php_post '{\"action\":\"set-enabled\",\"JOB\":\"web\",\"ENABLED\":\"yes\"}' | grep -q ok && grep -q ' run web ' $CFG/nvr-footage-retention.cron"
 check "delete-job removes it"                      bash -c "$(declare -f php_post); P=$P; php_post '{\"action\":\"delete-job\",\"JOB\":\"web\"}' | grep -q ok && test ! -e $CFG/jobs/web.cfg"
 echo "== job names and IDs"
 check "a new job's ID is made from its name"       grep -q '"job":"front-cameras"' <<<"$(php_post '{"action":"save-job","NEW":"1","JOB":"","NAME":"Front Cameras!","DISK":"testpool","FOLDER":"cams","MAX_AGE_DAYS":"9"}')"

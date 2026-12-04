@@ -124,7 +124,8 @@ mkdir -p /boot/config/plugins/&name;/jobs /boot/config/plugins/&name;/state
 # The plugin was called footage-retention: move its jobs and settings here and remove it.
 /usr/local/emhttp/plugins/&name;/scripts/migrate || echo "warning: the settings of footage-retention could not all be moved; they are left where they were"
 
-/usr/local/emhttp/plugins/&name;/scripts/&name; apply-schedule || true
+# Write the schedule, and remind (an error notification) about each job that needs attention.
+/usr/local/emhttp/plugins/&name;/scripts/&name; startup || true
 # update_cron only merges the cron files of plugins listed in /var/log/plugins, and the plugin manager lists this
 # one after this script ends: merge again once it is listed, or a first install schedules nothing.
 setsid bash -c 'for i in $(seq 60); do [ -e /var/log/plugins/&name;.plg ] &amp;&amp; break; sleep 1; done; /usr/local/sbin/update_cron' &gt;/dev/null 2&gt;&amp;1 &lt; /dev/null &amp;

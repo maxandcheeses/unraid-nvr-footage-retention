@@ -38,7 +38,7 @@ away and seldom needs changing.
 | Setting | Default | What it does |
 |---|---|---|
 | Job name | (none) | Any text (up to 80 characters, no quotes); change it whenever you like. A new job also gets an ID made from its name (for example `front-cameras`), which never changes: it names the job's files and is what the [command line](#command-line) takes. Hover a job's name on its card to see it. |
-| Enabled | Yes | No pauses the job: the schedule doesn't run it. Run and Preview still work. |
+| Enabled | Yes | No disables the job: the schedule doesn't run it and its Run button is off; Preview still works. **Disable** and **Enable** in the job's ⋮ menu change just this. A job that needs attention can be enabled (Enable shows red, with an info icon): it stays red and still isn't run until fixed, but sends its error notifications again. Disabling such a job (its Disable says so) turns its error notifications off. |
 | Folder | (none) | The folder the recordings are written to, `/mnt/<disk or pool>/<folder>`: click the box to browse, or type the path. Free space is measured on that disk or pool. A `/mnt/user/<share>/...` path works too. UniFi Protect makes a folder named `UniFi` inside the share it backs up to (with a `UniFi-Protect_YYYY-MM-DD` folder per day in it): choose that `UniFi` folder. |
 | **Limits** | | Tick one or more. When any is reached, the oldest footage is deleted until none is. |
 | Folder size | off | The most the folder may hold, in GB or TB (decimal, as Unraid shows sizes). Everything in the folder counts. |
@@ -81,8 +81,11 @@ Files are then sorted by that time, oldest first (and by modified time where two
 
 Add your own there for another NVR, or if a format changes. Your own formats are listed first, above the built-in
 ones; drag them by their grip to put them in your order (Apply saves it), which the job editor's list follows. A format a job uses can't be removed or renamed (pick
-another in the job first). If one goes missing anyway (`time-formats.list` edited by hand or lost), its jobs are turned
-off, marked failed and send an error notification, until a format is picked and the job is enabled again. Write how the time appears in a name, with
+another in the job first). If one goes missing anyway (`time-formats.list` edited by hand or lost), its jobs need attention.
+A job that needs attention (a settings problem shown on its card) stays enabled but acts as if disabled: nothing
+schedules or runs it until it is fixed. It sends an error notification when the problem is found, and a reminder each
+time the plugin loads (every boot, install or update), if its notifications include errors. A disabled job sends
+neither: disabling it stops the reminders. Write how the time appears in a name, with
 `{YYYY}` year, `{MM}` or `{M}` month, `{DD}` or `{D}` day (two digits, or one or two), `{hh}` or `{h}` hour,
 `{mm}` minutes, `{ss}` seconds, `{ap}` am/pm and `{*}` for any other text; everything else is matched as written
 (letters, digits, spaces and `. _ , : / @ ( ) + = # - [ ]`). A year, month and day are required; a missing time is
@@ -108,7 +111,7 @@ from a name more than a day in the future is treated as a misread, and the modif
 - Footage from the last **Always keep the last** days is never deleted.
 - Files and folders marked **Keep** in Browse are never deleted, by a purge or by hand (see [Browse](#browse-and-preview)).
 - A missing folder or unmounted disk fails the check and deletes nothing.
-- **Preview run** (in a job's ⋮ menu, with Edit, Duplicate and Delete) shows the folder's usage, which limits are reached and every file a check would delete now,
+- **Preview run** (in a job's ⋮ menu, with Edit, Duplicate, Disable or Enable, and Delete) shows the folder's usage, which limits are reached and every file a check would delete now,
   without deleting anything.
 
 ## Log

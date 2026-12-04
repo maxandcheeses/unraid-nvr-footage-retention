@@ -21,6 +21,8 @@
 #   nvr-footage-retention run-global         run every enabled job on the global schedule, one after another
 #                                        (what the global schedule runs; one job failing doesn't stop the rest)
 #   nvr-footage-retention apply-schedule     rewrite the cron file from all jobs and reload cron
+#   nvr-footage-retention startup            what the plugin runs when it loads (boot, install, update): apply-schedule,
+#                                        and an error notification for every enabled job that needs attention
 #   nvr-footage-retention notify-test error|warning|recovery|purge
 #                                        send a test notification the way that kind is delivered
 #   nvr-footage-retention test-format <folder> <format>
@@ -249,22 +251,21 @@ job_problem() {  # prints what is wrong with the loaded job, or nothing
 
 # ---------------------------------------------------------------- jobs
 
-# A job whose time format is gone (time-formats.list edited by hand, or lost) is turned off and marked failed, with an
-# error notification: otherwise it would just drop out of the schedule. The page won't remove a format in use, and
-# won't turn the job back on until it has a format. Run at apply-schedule (so at boot), by the global schedule and by
-# a job's own check. lost_format: whether the loaded job's format is gone.
-lost_format() { valid_job_name "$TIME_FORMAT" && ! format_pattern "$TIME_FORMAT" >/dev/null; }
-disable_lost_formats() {  # [job]: that job, or every job; prints the jobs it turned off
+# A job whose settings have a problem (the page's "needs attention": its time format gone, a job file edited by hand)
+# stays enabled but acts as if disabled: nothing schedules or runs it. It sends an error notification once, when the
+# problem is first found (and again if it changes), and a reminder each time the plugin loads (cmd_startup); a
+# disabled job sends neither. Found at apply-schedule (so at boot), by each global round and by the job's own check.
+flag_problems() {  # [job]: that job, or every enabled job; prints the jobs it just notified about
   local j
   for j in ${1:-$(job_names)}; do
     ( load_job "$j" || exit 0
-      [ "$ENABLED" = yes ] && lost_format || exit 0
-      local f=$JOB_DIR/$j.cfg
-      if grep -q '^ENABLED=' "$f"; then sed -i 's/^ENABLED=.*/ENABLED="no"/' "$f"; else echo 'ENABLED="no"' >> "$f"; fi
-      local why="the time format '$TIME_FORMAT' no longer exists, so the job was turned off: pick a format in Edit, Advanced, then set Enabled to Yes"
-      load_state; LAST_RUN=$(date +%s) LAST_RESULT=failed LAST_SUMMARY=$why; save_state
-      logq error "error: $why"
-      notify alert "NVR Footage Retention: $LABEL turned off" "${why^}."
+      [ "$ENABLED" = yes ] || exit 0
+      local p; p=$(job_problem); [ -n "$p" ] || exit 0
+      load_state
+      [ "$LAST_RESULT" = failed ] && [ "$LAST_SUMMARY" = "settings: $p" ] && exit 0   # already told
+      LAST_RUN=$(date +%s) LAST_RESULT=failed LAST_SUMMARY="settings: $p"; save_state
+      logq error "error: needs attention: $p"
+      notify alert "NVR Footage Retention: $LABEL needs attention" "${p^}. Edit the job to fix it."
       echo "$j" ) || true
   done
 }
@@ -599,7 +600,8 @@ on_run_exit() {
 
 cmd_run() {
   load_job "$1" || exit 1
-  if [ "$ENABLED" = yes ] && lost_format; then disable_lost_formats "$JOB" >/dev/null; die "$JOB: its time format '$TIME_FORMAT' no longer exists; the job was turned off"; fi
+  local bad; bad=$(job_problem)
+  if [ -n "$bad" ]; then flag_problems "$JOB" >/dev/null; die "$JOB needs attention: $bad"; fi
   # A stopped array is not an error: skip quietly (logged once, until the array is started again).
   if ! array_started; then
     mkdir -p "$RUN_DIR"
@@ -962,20 +964,40 @@ cmd_run_global() {
   mkdir -p "$RUN_DIR"
   exec 8>"$RUN_DIR/global.lock"
   if ! flock -n 8; then logq info "global schedule: skipped, the previous round is still running"; echo "skipped: the previous round is still running"; return 0; fi
-  local j n=0 failed=() off
-  off=$(disable_lost_formats)
+  local j n=0 failed=() skipped=()
+  flag_problems >/dev/null   # jobs needing attention notify (once) and are skipped below, as if disabled
   for j in $(job_names); do
     ( load_job "$j" && [ "$ENABLED" = yes ] && [ "$SCHEDULE" = global ] ) >/dev/null 2>&1 || continue
+    if [ -n "$( (load_job "$j" && job_problem) 2>/dev/null)" ]; then skipped+=("$j"); continue; fi
     n=$((n + 1))
     "$SELF" run "$j" >/dev/null 2>&1 8>&- < /dev/null || failed+=("$j")
   done
-  echo "global schedule: ran $n job(s)$([ ${#failed[@]} -eq 0 ] || echo ", not ok: ${failed[*]}")$([ -z "$off" ] || echo ", turned off (time format gone): ${off//$'\n'/ }")"
+  echo "global schedule: ran $n job(s)$([ ${#failed[@]} -eq 0 ] || echo ", not ok: ${failed[*]}")$([ ${#skipped[@]} -eq 0 ] || echo ", needing attention (skipped): ${skipped[*]}")"
   return 0
+}
+
+# When the plugin loads (each boot, install or update): jobs whose format is gone are turned off (each notifies that),
+# the schedule is written, and every other job whose settings have a problem (the page's "needs attention") sends an
+# error notification, each time, as a reminder, as the job's notification setting allows. Disabled jobs are left
+# alone: turning a job off is how to stop its reminders.
+cmd_startup() {
+  local told j
+  told=$(flag_problems)
+  cmd_apply_schedule
+  for j in $(job_names); do
+    [[ $'\n'$told$'\n' == *$'\n'$j$'\n'* ]] && continue   # just notified
+    ( load_job "$j" || exit 0
+      [ "$ENABLED" = yes ] || exit 0
+      p=$(job_problem); [ -n "$p" ] || exit 0
+      logq error "error: needs attention: $p"
+      notify alert "NVR Footage Retention: $LABEL needs attention" "${p^}. Edit the job to fix it."
+      echo "needs attention: $j" ) || true
+  done
 }
 
 cmd_apply_schedule() {
   local j l lines="" global=""
-  disable_lost_formats >/dev/null
+  flag_problems >/dev/null
   for j in $(job_names); do
     # Each job in its own subshell: one whose settings are broken can't stop the others being scheduled.
     l=$( ( load_job "$j" || exit 0
@@ -1060,8 +1082,9 @@ case "${1:-}" in
   delete)         need_job "${2:-}" delete;  cmd_delete "$2" "${3:-}" "${4:-}" ;;
   keep)           need_job "${2:-}" keep;    cmd_keep "$2" "${3:-}" "${4:-}" "${5:-}" ;;
   apply-schedule) cmd_apply_schedule ;;
+  startup)        cmd_startup ;;
   run-global)     cmd_run_global ;;
   notify-test)    cmd_notify_test "${2:-}" ;;
   test-format)    cmd_test_format "${2:-}" "${3:-}" ;;
-  *) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

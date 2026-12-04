@@ -146,7 +146,9 @@ $frCsrf = $var['csrf_token'] ?? '';
 #nvr-footage-retention details.fr-adv > summary { cursor: pointer; font-weight: bold; padding: 4px 0; }
 #nvr-footage-retention .fr-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #nvr-footage-retention .fr-buttons input[type=button] { width: auto; min-width: 8em; margin: 0; }
-#nvr-footage-retention .fr-out-head { margin-top: 0.8em; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#nvr-footage-retention .fr-out-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#nvr-footage-retention .fr-card-out { padding: 8px 12px 10px; border-top: 1px solid rgba(128,128,128,0.2); }
+#nvr-footage-retention .fr-card-out pre { margin: 6px 0 0; }
 #nvr-footage-retention .fr-out-head input[type=button] { margin: 0; font-weight: normal; min-width: 0; padding: 4px 12px; }
 #nvr-footage-retention .fr-modal { position: fixed; inset: 0; z-index: 9000; background: rgba(0,0,0,0.55); display: none; align-items: center; justify-content: center; }
 #nvr-footage-retention .fr-modal.open { display: flex; }
@@ -277,6 +279,8 @@ $frCsrf = $var['csrf_token'] ?? '';
 #nvr-footage-retention .fr-ctx button i { width: 1.1em; text-align: center; opacity: 0.8; }
 #nvr-footage-retention .fr-ctx button:hover:not(.fr-off), #nvr-footage-retention .fr-ctx button:focus:not(.fr-off) { background: rgba(128,128,128,0.18); outline: none; }
 #nvr-footage-retention .fr-ctx button.fr-off { opacity: 0.4; cursor: default; }
+#nvr-footage-retention .fr-ctx button.fr-attn { color: #e05d44; }
+#nvr-footage-retention .fr-ctx button .fr-info { width: auto; margin-left: auto; opacity: 0.9; }
 #nvr-footage-retention .fr-ctx button.fr-danger:hover:not(.fr-off), #nvr-footage-retention .fr-ctx button.fr-danger:focus:not(.fr-off) { color: #e05d44; }
 #nvr-footage-retention .fr-ctx .fr-ctx-head { padding: 4px 14px 6px; font-size: 0.85em; color: #888; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #nvr-footage-retention .fr-ctx hr { margin: 4px 0; border: 0; border-top: 1px solid rgba(128,128,128,0.25); }
@@ -325,7 +329,7 @@ $frCsrf = $var['csrf_token'] ?? '';
 <input type="hidden" name="JOB" value="">
 <dl><dt>Job name:</dt><dd><input type="text" name="NAME" class="fr-wide" maxlength="80" placeholder="e.g. Front cameras">
   <span class="fr-help" id="fr-job-id"></span></dd></dl>
-<dl><dt>Enabled:</dt><dd><select name="ENABLED"><option value="yes">Yes</option><option value="no">No (paused: the schedule doesn't run it)</option></select></dd></dl>
+<dl><dt>Enabled:</dt><dd><select name="ENABLED"><option value="yes">Yes</option><option value="no">No (disabled: not scheduled, and Run is off)</option></select></dd></dl>
 <dl><dt>Folder:</dt><dd><div class="fr-pathbox"><input type="text" id="fr-path" class="fr-wide" autocomplete="off" spellcheck="false"
   placeholder="e.g. /mnt/pool/share/UniFi" data-pickfilter="HIDE_FILES_FILTER" data-pickroot="/mnt" data-pickfolders="true"></div>
   <span class="fr-help" id="fr-folder-help"></span></dd></dl>
@@ -395,10 +399,6 @@ $frCsrf = $var['csrf_token'] ?? '';
 </form>
 <div id="fr-jobs-after"></div>
 
-<div class="fr-out-head" id="fr-out-head" style="display:none"><b id="fr-out-title"></b>
-  <input type="button" id="fr-out-all" value="Show every file" style="display:none">
-  <input type="button" id="fr-out-hide" value="Hide"></div>
-<pre id="fr-output" style="display:none"></pre>
 
 <div class="fr-modal" id="fr-browse" role="dialog" aria-modal="true" aria-labelledby="fr-b-title">
 <div class="fr-dialog">
@@ -556,7 +556,7 @@ $frCsrf = $var['csrf_token'] ?? '';
   var root = document.getElementById('nvr-footage-retention');
   var $ = function (s) { return root.querySelector(s); };
   var form = $('#fr-editor');
-  var state = { jobs: [] }, shown = '', timer = null, editing = null;
+  var state = { jobs: [] }, shown = {}, timer = null, editing = null;
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function size(b) {
@@ -615,13 +615,13 @@ $frCsrf = $var['csrf_token'] ?? '';
     var c = j.cfg, s = j.state, h = [];
     var pill = j.running ? '<span class="fr-pill fr-warn">running</span>'
       : j.problem ? '<span class="fr-pill fr-bad">needs attention</span>'
-      : c.ENABLED !== 'yes' ? '<span class="fr-pill fr-sub">paused</span>'
+      : c.ENABLED !== 'yes' ? '<span class="fr-pill fr-sub">disabled</span>'
       : s.LAST_RESULT === 'failed' ? '<span class="fr-pill fr-bad">failed</span>'
       : s.LAST_RESULT === 'short' ? '<span class="fr-pill fr-warn">over limit</span>'
       : '<span class="fr-pill fr-ok">active</span>';
     h.push('<div class="fr-card" data-job="' + esc(j.name) + '"><div class="fr-card-head"><div class="fr-card-title"><i class="fa fa-bars fr-grip' + (state.jobs.length < 2 ? ' fr-off' : '') + '" tabindex="0" role="button" ' +
       'title="Drag to reorder (or focus it and press Up or Down)" aria-label="Move ' + esc(jobLabel(j)) + '"></i><b title="ID: ' + esc(j.name) + ' (used in file names and on the command line)">' + esc(jobLabel(j)) + '</b>' + pill + '</div>');
-    h.push('<div class="fr-actions"><input type="button" data-act="run" value="Run"' + (j.running || j.problem ? ' disabled' : '') + '>' +
+    h.push('<div class="fr-actions"><input type="button" data-act="run" value="Run"' + (j.running || j.problem ? ' disabled' : c.ENABLED !== 'yes' ? ' disabled title="The job is disabled: enable it from its menu"' : '') + '>' +
       '<input type="button" data-act="browse" value="Browse"' + (j.problem || !j.exists ? ' disabled' : '') + '>' +
       '<button type="button" class="fr-kebab" data-act="menu" title="More" aria-label="More" aria-haspopup="menu"><i class="fa fa-ellipsis-v"></i></button></div></div>');
 
@@ -680,6 +680,12 @@ $frCsrf = $var['csrf_token'] ?? '';
       '</div>');
     h.push('</div>');
     if (j.problem) h.push('<div class="fr-problem fr-bad">' + esc(j.problem.charAt(0).toUpperCase() + j.problem.slice(1)) + '. Edit the job to fix it.</div>');
+    // The output of a Preview run or Run started here, at the bottom of the job's own card, until hidden.
+    if (shown[j.name] && j.out) {
+      h.push('<div class="fr-card-out"><div class="fr-out-head"><b>' + (j.out_mode === 'preview' ? 'Preview' : 'Check') + (j.running ? ' (running...)' : '') + '</b>' +
+        (j.out_mode === 'preview' && /\.\.\. and \d+ more/.test(j.out) && !j.running ? '<input type="button" data-act="out-all" value="Show every file">' : '') +
+        '<input type="button" data-act="out-hide" value="Hide"></div><pre class="fr-out">' + esc(j.out) + '</pre></div>');
+    }
     h.push('</div>');
     return h.join('');
   }
@@ -689,11 +695,15 @@ $frCsrf = $var['csrf_token'] ?? '';
   function drawJobs() {
     var at = -1;
     if (editing && form.style.display === 'block') state.jobs.forEach(function (j, i) { if (j.name === editing) at = i; });
+    // Cards are redrawn on every refresh: keep where each open output was scrolled to.
+    var scroll = {};
+    root.querySelectorAll('.fr-card pre.fr-out').forEach(function (pre) { scroll[pre.closest('.fr-card').getAttribute('data-job')] = pre.scrollTop; });
     var cards = state.jobs.map(function (j, i) { return card(j).replace('class="fr-card"', 'class="fr-card' + (i === at ? ' fr-editing' : '') + '"'); });
     $('#fr-jobs').innerHTML = state.jobs.length ? (at < 0 ? cards : cards.slice(0, at + 1)).join('')
       : '<div class="fr-sub">No jobs yet. Add one to start keeping a folder of recordings within limits.</div>';
     $('#fr-jobs-after').innerHTML = at < 0 ? '' : cards.slice(at + 1).join('');
     form.classList.toggle('fr-attached', at >= 0);
+    root.querySelectorAll('.fr-card pre.fr-out').forEach(function (pre) { var k = pre.closest('.fr-card').getAttribute('data-job'); if (scroll[k]) pre.scrollTop = scroll[k]; });
   }
 
   function render() {
@@ -706,17 +716,6 @@ $frCsrf = $var['csrf_token'] ?? '';
     if (state.settings) SETS.forEach(function (set) { if (!set.dirty) drawSet(set); });
     if (!notifyDirty) drawNotify();
     if (!tfDirty && !tfDrag) drawFormats();
-    showOutput();
-  }
-
-  function showOutput() {
-    var j = state.jobs.filter(function (x) { return x.name === shown; })[0];
-    var pre = $('#fr-output'), head = $('#fr-out-head');
-    if (!j || !j.out) { pre.style.display = head.style.display = 'none'; return; }
-    head.style.display = ''; pre.style.display = '';
-    $('#fr-out-title').textContent = (j.out_mode === 'preview' ? 'Preview' : 'Check') + ' of ' + jobLabel(j) + (j.running ? ' (running...)' : '');
-    $('#fr-out-all').style.display = j.out_mode === 'preview' && /\.\.\. and \d+ more/.test(j.out) && !j.running ? '' : 'none';
-    pre.textContent = j.out;
   }
 
   function refresh() {
@@ -728,7 +727,7 @@ $frCsrf = $var['csrf_token'] ?? '';
   }
 
   function start(job, mode) {
-    shown = job;
+    shown[job] = true;   // each job's output shows in its own card (several can be open)
     api('start', { JOB: job, MODE: mode }).then(refresh).catch(function (e) { alertBox(e.message); });
   }
   function alertBox(msg) { if (window.swal) swal({ title: 'NVR Footage Retention', text: msg, type: 'error' }); else window.alert(msg); }
@@ -818,27 +817,41 @@ $frCsrf = $var['csrf_token'] ?? '';
   $('#fr-jobs-after').addEventListener('click', onJobClick);
   function jobAction(job, act) {
     if (act === 'preview') start(job, 'preview');
+    else if (act === 'out-all') start(job, 'preview-all');
+    else if (act === 'out-hide') { delete shown[job]; drawJobs(); }
     else if (act === 'run') start(job, 'run');
     else if (act === 'browse') openBrowse(job);
     else if (act === 'cancel-edit') closeEditor();
     else if (act === 'edit') openEditor(state.jobs.filter(function (j) { return j.name === job; })[0]);
     else if (act === 'duplicate') { openEditor(null, state.jobs.filter(function (j) { return j.name === job; })[0]); f('NAME').focus({ preventScroll: true }); }
+    else if (act === 'disable' || act === 'enable') {
+      // Only ENABLED changes. An open editor for the job follows, keeping its own unsaved changes.
+      var on = act === 'enable';
+      api('set-enabled', { JOB: job, ENABLED: on ? 'yes' : 'no' }).then(function () {
+        if (editing === job && form.style.display === 'block') { var clean = editorKey() === editorStart; f('ENABLED').value = on ? 'yes' : 'no'; if (clean) editorStart = editorKey(); saveState(); }
+        return refresh();
+      }).catch(function (e) { alertBox(e.message); });
+    }
     else if (act === 'delete') {
       var go = function () { api('delete-job', { JOB: job }).then(function () { if (editing === job) closeEditor(); refresh(); }).catch(function (e) { alertBox(e.message); }); };
       var msg = 'Delete the job ' + labelOf(job) + '? Its settings are removed; the footage itself is not touched.';
       confirmBox('Delete job?', msg, 'Delete', go);
     }
   }
-  // The kebab menu on each job: Preview run, Edit and Delete (Run and Browse are buttons beside it).
+  // The kebab menu on each job: Preview run, Edit, Duplicate, Disable or Enable, and Delete (Run and Browse are buttons
+  // beside it). A job that needs attention can be enabled too: it stays red (not run) until fixed.
   var jmenu = $('#fr-jmenu'), jmenuJob = '';
+  // Enabling a job that needs attention is allowed, shown in red with an info icon: it still won't run.
+  var ENABLE_ATTN = "This job needs attention, so it still won't run or be scheduled if you enable it: enabling only turns its error notifications back on. Edit the job to fix it.";
   function closeJobMenu() { jmenu.classList.remove('open'); jmenuJob = ''; }
   function openJobMenu(btn, job) {
     var j = state.jobs.filter(function (x) { return x.name === job; })[0] || {};
-    var item = function (act, icon, label, off, cls) {
-      return '<button type="button" role="menuitem" data-jact="' + act + '"' + (off ? ' disabled' : '') + (cls ? ' class="' + cls + '"' : '') +
+    var item = function (act, icon, label, off, cls, why) {
+      return '<button type="button" role="menuitem" data-jact="' + act + '"' + (off ? ' disabled' : '') + (why ? ' title="' + esc(why) + '"' : '') + (cls ? ' class="' + cls + '"' : '') +
         '><i class="fa ' + icon + '"></i>' + label + '</button>';
     };
-    jmenu.innerHTML = item('preview', 'fa-eye', 'Preview run', j.running || j.problem) + (editing === job && form.style.display === 'block' ? item('cancel-edit', 'fa-times', 'Cancel edit') : item('edit', 'fa-pencil', 'Edit')) + item('duplicate', 'fa-clone', 'Duplicate') + '<hr>' +
+    jmenu.innerHTML = item('preview', 'fa-eye', 'Preview run', j.running || j.problem) + (editing === job && form.style.display === 'block' ? item('cancel-edit', 'fa-times', 'Cancel edit') : item('edit', 'fa-pencil', 'Edit')) + item('duplicate', 'fa-clone', 'Duplicate') +
+      (j.cfg && j.cfg.ENABLED === 'yes' ? (j.problem ? item('disable', 'fa-pause', 'Disable <i class="fa fa-info-circle fr-info"></i>', false, '', 'This job needs attention. Disabling it also turns off its error notifications, including the reminder each time the plugin loads') : item('disable', 'fa-pause', 'Disable')) : j.problem ? item('enable', 'fa-play', 'Enable <i class="fa fa-info-circle fr-info"></i>', false, 'fr-attn', ENABLE_ATTN) : item('enable', 'fa-play', 'Enable')) + '<hr>' +
       item('delete', 'fa-trash', 'Delete', j.running, 'fr-danger');
     jmenuJob = job; jmenu.classList.add('open');
     var r = btn.getBoundingClientRect(), w = jmenu.offsetWidth, ht = jmenu.offsetHeight;
@@ -847,7 +860,7 @@ $frCsrf = $var['csrf_token'] ?? '';
     var f = jmenu.querySelector('button:not([disabled])'); if (f) f.focus({ preventScroll: true });
   }
   jmenu.addEventListener('click', function (ev) {
-    var b = ev.target.closest('button[data-jact]'); if (!b || b.disabled) return;
+    var b = ev.target.closest('button[data-jact]'); if (!b || b.disabled || !jmenuJob) return;   // not once closed
     var job = jmenuJob; closeJobMenu(); jobAction(job, b.getAttribute('data-jact'));
   });
   jmenu.addEventListener('keydown', function (ev) {
@@ -860,8 +873,6 @@ $frCsrf = $var['csrf_token'] ?? '';
   document.addEventListener('pointerdown', function (ev) { if (!jmenu.contains(ev.target) && !ev.target.closest('.fr-kebab')) closeJobMenu(); }, true);
   window.addEventListener('resize', closeJobMenu);
   window.addEventListener('scroll', closeJobMenu, true);
-  $('#fr-out-hide').onclick = function () { shown = ''; showOutput(); };
-  $('#fr-out-all').onclick = function () { if (shown) start(shown, 'preview-all'); };
   // ---------------------------------------------------------------- notification tooltips
   // One text per kind and channel, with examples, used by the job editor's checkboxes and the delivery grid.
   var TIPS = {
