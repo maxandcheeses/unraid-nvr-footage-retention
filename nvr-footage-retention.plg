@@ -3,7 +3,7 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "nvr-footage-retention">
 <!ENTITY author    "Maxwell Luong">
-<!ENTITY version   "2026.12.04.3">
+<!ENTITY version   "2026.12.04.4">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/nvr-footage-retention.plg">
 <!ENTITY supportURL "https://github.com/maxandcheeses/unraid-nvr-footage-retention/issues">
 <!-- The .txz is attached as a GitHub Release asset (tag vVERSION), not committed to main. -->
@@ -15,6 +15,18 @@
 
   <CHANGES>
 ###&version;
+- Jobs that need attention (a settings problem, such as a missing time
+  format) are no longer turned off. They stay enabled but aren't scheduled
+  or run until fixed, show red, and send an error notification when the
+  problem is found and again each time the plugin loads (every boot,
+  install or update). This changes what 2026.12.04.3 did.
+- Disabled jobs send no error notifications.
+- Disable and Enable in a job's menu. A disabled job isn't scheduled and its
+  Run button is off. A job that needs attention can be enabled (Enable is
+  shown in red): it still won't run, but its error notifications resume.
+- Preview run and Run show their output at the bottom of the job's own card.
+
+###2026.12.04.3
 - A job whose own time format no longer exists (for example after the
   formats file was edited by hand) is now turned off, marked failed and
   sends an error notification, instead of silently stopping. Opening the job
