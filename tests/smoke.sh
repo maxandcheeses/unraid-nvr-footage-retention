@@ -93,7 +93,7 @@ job frt-fmtp 'MAX_AGE_DAYS="5"' 'TIME_FORMAT="iso-folders"'
 printf 'iso-folders\t{YYYY}/{MM}/{DD}/{hh}\n' > "$CFG/time-formats.list"
 check "a format with / reads the folders"             bash -c "$FR preview frt-fmtp | grep -q 'Would delete: 1 file'"
 job frt-fmtx 'MAX_AGE_DAYS="5"' 'TIME_FORMAT="no-such-format"'
-check "check refuses an unknown format"               bash -c "$FR check frt-fmtx 2>&1 | grep -q 'unknown time format'"
+check "check refuses an unknown format"               bash -c "$FR check frt-fmtx 2>&1 | grep -q \"time format 'no-such-format' doesn't exist\""
 check "and a run fails without deleting"              bash -c "! $FR run frt-fmtx >/dev/null 2>&1; test -e '$p/clip.mp4'"
 restore_formats
 

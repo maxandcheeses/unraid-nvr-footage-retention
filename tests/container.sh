@@ -105,7 +105,15 @@ check "two with one name are refused"              grep -q 'Two formats' <<<"$(p
 sed -i 's/^TIME_FORMAT=.*//' $CFG/jobs/ct.cfg; echo 'TIME_FORMAT="cams-eu"' >> $CFG/jobs/ct.cfg
 check "a job can use it"                           bash -c '"$0" check ct | grep -qx ok' "$FR"
 check "a format a job uses can't be removed"       grep -q 'used by the job ct' <<<"$(php_post '{"action":"save-formats","FORMATS":"[]"}')"
-check "a job naming no format is refused"          bash -c "sed -i 's/^TIME_FORMAT=.*/TIME_FORMAT=\"gone\"/' $CFG/jobs/ct.cfg; \"\$0\" check ct 2>&1 | grep -q 'unknown time format'" "$FR"
+check "a job naming no format is refused"          bash -c "sed -i 's/^TIME_FORMAT=.*/TIME_FORMAT=\"gone\"/' $CFG/jobs/ct.cfg; \"\$0\" check ct 2>&1 | grep -q \"time format 'gone' doesn't exist\"" "$FR"
+# An enabled job whose format is gone is turned off, failed, with an error notification (here: by its own check).
+sed -i 's/^ENABLED=.*/ENABLED="yes"/' $CFG/jobs/ct.cfg
+LOST=$(sent run ct)
+check "a lost format turns the job off"            grep -q '^ENABLED="no"' $CFG/jobs/ct.cfg
+check "and marks it failed"                        grep -q '^LAST_RESULT="failed"' $CFG/state/ct.state
+check "with an error notification"                 grep -q -- "-i alert .*turned off.*time format 'gone' no longer exists" <<<"$LOST"
+sed -i 's/^ENABLED=.*/ENABLED="yes"/' $CFG/jobs/ct.cfg
+check "apply-schedule turns it off too"            bash -c "\"\$0\" apply-schedule >/dev/null; grep -q '^ENABLED=\"no\"' $CFG/jobs/ct.cfg" "$FR"
 sed -i 's/^TIME_FORMAT=.*//' $CFG/jobs/ct.cfg
 check "once unused it can be removed"              bash -c "$(declare -f php_post); P=$P; php_post '{\"action\":\"save-formats\",\"FORMATS\":\"[]\"}' | grep -q ok && test ! -e $CFG/time-formats.list"
 mkdir -p /mnt/testpool/tf/2026-12-01 /mnt/testpool/tf/.thumbs; : > "/mnt/testpool/tf/cam_02.12.2026-20h22m57s.mp4"; : > /mnt/testpool/tf/other.mp4; : > /mnt/testpool/tf/2026-12-01/x.mp4
@@ -135,6 +143,9 @@ for nvr in reolink:tfr frigate:tff dahua:tfd; do
   check "the ${nvr%%:*} format reads its files"   grep -q '2026-12-02 20:22:57' <<<"$("$FR" test-format /mnt/testpool/"$D" "$F")"
 done
 check "any built-in format reads 14 digits"       grep -q '2026-12-02 20:22:57' <<<"$("$FR" test-format /mnt/testpool/tfr "")"
+php_post '{"action":"save-formats","FORMATS":"[{\"name\":\"zz-cam\",\"format\":\"{YYYY}{MM}{DD}\"},{\"name\":\"aa-cam\",\"format\":\"{YYYY}-{M}-{D}\"}]"}' >/dev/null
+check "own formats come first, in the order saved" bash -c 'grep -q "\"formats\":\[{\"id\":\"zz-cam\".*{\"id\":\"aa-cam\".*{\"id\":\"iso\"" <<<"$0"' "$(php_get '{"action":"status"}')"
+php_post '{"action":"save-formats","FORMATS":"[]"}' >/dev/null
 check "status lists the NVR formats with examples" grep -q '"id":"frigate","label":"Frigate".*"example":"2026-12-02' <<<"$(php_get '{"action":"status"}')"
 rm -rf /mnt/testpool/tfr /mnt/testpool/tff /mnt/testpool/tfd
 

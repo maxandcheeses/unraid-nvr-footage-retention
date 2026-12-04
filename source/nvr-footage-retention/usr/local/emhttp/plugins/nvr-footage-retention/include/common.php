@@ -26,15 +26,16 @@ const BUILTIN_FORMATS = [
     'auto'    => ['Any built-in format', ''],
 ];
 /* Every format a job can pick: id => [label, format, built in]. The user's own are read as data, like the jobs. */
+// The user's own formats first, in their order (the file's, set by dragging them on the page), then the built-in ones.
 function time_formats() {
-    $all = [];
-    foreach (BUILTIN_FORMATS as $id => $f) $all[$id] = ['label' => $f[0], 'format' => $f[1], 'builtin' => true] + (isset($f[2]) ? ['example' => $f[2]] : []);
+    $own = [];
     foreach (is_file(FORMATS_FILE) ? file(FORMATS_FILE, FILE_IGNORE_NEW_LINES) : [] as $line) {
         $p = explode("\t", $line, 2);
-        if (count($p) === 2 && preg_match(RE_JOB, $p[0]) && !isset($all[$p[0]]) && $p[1] !== '' && valid_time_format($p[1]))
-            $all[$p[0]] = ['label' => $p[0], 'format' => $p[1], 'builtin' => false];
+        if (count($p) === 2 && preg_match(RE_JOB, $p[0]) && !isset(BUILTIN_FORMATS[$p[0]]) && !isset($own[$p[0]]) && $p[1] !== '' && valid_time_format($p[1]))
+            $own[$p[0]] = ['label' => $p[0], 'format' => $p[1], 'builtin' => false];
     }
-    return $all;
+    foreach (BUILTIN_FORMATS as $id => $f) $own[$id] = ['label' => $f[0], 'format' => $f[1], 'builtin' => true] + (isset($f[2]) ? ['example' => $f[2]] : []);
+    return $own;
 }
 const GLOBAL_DEFAULTS = ['LOG_LEVEL' => 'purges',   // same defaults as the script
     'GLOBAL_SCHEDULE' => '*/15 * * * *', 'GLOBAL_NOTIFY' => 'error,warning',   // for jobs set to use them (SCHEDULE/JOB_NOTIFY=global)

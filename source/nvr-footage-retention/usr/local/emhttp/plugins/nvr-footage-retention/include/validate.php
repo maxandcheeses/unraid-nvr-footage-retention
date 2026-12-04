@@ -47,7 +47,7 @@ function job_problem($c) {
     if ((int)$c['MAX_AGE_DAYS'] > 0 && (int)$c['MAX_AGE_DAYS'] <= (int)$c['KEEP_DAYS'])
         return "the maximum age ({$c['MAX_AGE_DAYS']} days) must be more than the days always kept ({$c['KEEP_DAYS']})";
     if (!in_array($c['AGE_FROM'], ['name', 'mtime'], true)) return "invalid age source '{$c['AGE_FROM']}'";
-    if (!preg_match(RE_JOB, $c['TIME_FORMAT']) || !isset(time_formats()[$c['TIME_FORMAT']])) return "unknown time format '{$c['TIME_FORMAT']}'";
+    if (!preg_match(RE_JOB, $c['TIME_FORMAT']) || !isset(time_formats()[$c['TIME_FORMAT']])) return "the time format '{$c['TIME_FORMAT']}' doesn't exist";
     if (!in_array($c['UNREAD_NOTIFY'], ['error', 'info', 'none'], true)) return "invalid unreadable-names setting '{$c['UNREAD_NOTIFY']}'";
     if (!in_array($c['REMOVE_EMPTY'], ['yes', 'no'], true)) return "invalid remove-empty value '{$c['REMOVE_EMPTY']}'";
     if (!preg_match(RE_NOTIFY, $c['JOB_NOTIFY'])) return "invalid notification setting '{$c['JOB_NOTIFY']}'";

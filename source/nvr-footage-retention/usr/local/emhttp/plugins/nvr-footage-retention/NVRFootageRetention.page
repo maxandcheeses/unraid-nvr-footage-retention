@@ -87,6 +87,10 @@ $frCsrf = $var['csrf_token'] ?? '';
 #nvr-footage-retention .fr-grip { cursor: grab; color: #888; padding: 2px 4px; margin: -2px 0 -2px -4px; border-radius: 3px; touch-action: none; }
 #nvr-footage-retention .fr-grip:hover, #nvr-footage-retention .fr-grip:focus { color: inherit; background: rgba(128,128,128,0.18); outline: none; }
 #nvr-footage-retention .fr-grip.fr-off { visibility: hidden; }
+#nvr-footage-retention .fr-tfmt tr.fr-tf-own .fr-grip { margin-right: 6px; }
+#nvr-footage-retention .fr-grip.fr-grip-off, #nvr-footage-retention .fr-grip.fr-grip-off:hover { opacity: 0.35; cursor: default; background: none; }
+#nvr-footage-retention .fr-tfmt tr.fr-dragging { position: relative; z-index: 5; box-shadow: 0 6px 20px rgba(0,0,0,0.35); background: var(--background-color, #fff); }
+#nvr-footage-retention .fr-tfmt tr.fr-dragging .fr-grip { cursor: grabbing; }
 #nvr-footage-retention .fr-card.fr-dragging { position: relative; z-index: 5; box-shadow: 0 8px 28px rgba(0,0,0,0.35); opacity: 0.95; transition: none; }
 #nvr-footage-retention .fr-card.fr-dragging .fr-grip { cursor: grabbing; }
 #nvr-footage-retention .fr-card.fr-moving { transition: transform 0.15s; }
@@ -701,7 +705,7 @@ $frCsrf = $var['csrf_token'] ?? '';
     $('#fr-array').style.display = state.array === false ? '' : 'none';
     if (state.settings) SETS.forEach(function (set) { if (!set.dirty) drawSet(set); });
     if (!notifyDirty) drawNotify();
-    if (!tfDirty) drawFormats();
+    if (!tfDirty && !tfDrag) drawFormats();
     showOutput();
   }
 
@@ -1001,15 +1005,18 @@ $frCsrf = $var['csrf_token'] ?? '';
     if (x.builtin) return '<tr><td>' + esc(x.label) + '</td><td>' + '<code>' + esc(x.format) + '</code>' +
       '</td><td class="fr-ex">' + '<span>' + (x.example ? esc(x.example) : x.format ? esc(tfSample(x.format)) : '') + '</span>' + '</td><td><input type="button" class="fr-tf-test" value="Test" data-fmt="' +
       esc(x.format) + '"><span class="fr-sub">built in</span></td></tr>';
-    return '<tr class="fr-tf-own"><td><input type="text" class="fr-tf-name" maxlength="40" placeholder="name" value="' + esc(x.id) + '"></td>' +
+    // A format a job uses can't be removed or renamed (the server refuses too): pick another in those jobs first.
+    var users = x.id ? (state.jobs || []).filter(function (j) { return j.cfg.TIME_FORMAT === x.id; }).map(jobLabel) : [];
+    var lock = users.length ? ' disabled title="Used by ' + esc(users.join(', ')) + ': pick another format in ' + (users.length > 1 ? 'those jobs' : 'that job') + ' first"' : '';
+    return '<tr class="fr-tf-own"><td><i class="fa fa-bars fr-grip" tabindex="0" role="button" title="Drag to reorder (or focus it and press Up or Down): jobs list your formats in this order" aria-label="Move this format"></i><input type="text" class="fr-tf-name" maxlength="40" placeholder="name" value="' + esc(x.id) + '"' + (users.length ? ' readonly' + lock.replace(' disabled', '') : '') + '></td>' +
       '<td><input type="text" class="fr-tf-fmt" maxlength="120" spellcheck="false" placeholder="{YYYY}{MM}{DD}-{hh}{mm}{ss}" value="' + esc(x.format) + '"></td>' +
-      '<td class="fr-ex">' + esc(tfSample(x.format)) + '</td><td><input type="button" class="fr-tf-test" value="Test"><input type="button" class="fr-tf-del" value="Remove"></td></tr>';
+      '<td class="fr-ex">' + esc(tfSample(x.format)) + '</td><td><input type="button" class="fr-tf-test" value="Test"><input type="button" class="fr-tf-del" value="Remove"' + lock + '>' + (users.length ? '<span class="fr-sub">in use</span>' : '') + '</td></tr>';
   }
   function drawFormats() {
     // Any built-in format is a fixed row at the bottom, with the test folder (so redrawing keeps the folder); the
     // user's own formats go above it.
     tfRows.innerHTML = (state.formats || []).filter(function (x) { return x.id !== 'auto'; }).map(tfRow).join('');
-    tfTestable();
+    tfGrips(); tfTestable();
   }
   // The Test buttons need a folder to test on: off until there is one.
   function tfTestable() {
@@ -1021,6 +1028,51 @@ $frCsrf = $var['csrf_token'] ?? '';
   }
   if (window.jQuery) jQuery('#fr-tf-dir').on('input change blur', tfTestable);   // the folder browser sets it with jQuery's change()
   else $('#fr-tf-dir').addEventListener('input', tfTestable);
+  // The user's own formats can be put in their own order: drag a row by its grip (or focus it and press Up or Down).
+  // Like the job cards: move the neighbour, never the dragged row (that would end the drag or lose the focus).
+  // The order counts as a change: Apply saves it, and the job editor lists the formats in it.
+  var tfNewRow = null, tfDrag = null;
+  function tfOwnRows() { return Array.prototype.slice.call(tfRows.querySelectorAll('tr.fr-tf-own')); }
+  // With one format the grip stays (a gap there looks broken) but greyed and inert.
+  function tfGrips() {
+    var own = tfOwnRows(), off = own.length < 2;
+    own.forEach(function (tr) {
+      var g = tr.querySelector('.fr-grip');
+      g.classList.toggle('fr-grip-off', off); g.tabIndex = off ? -1 : 0; g.setAttribute('aria-disabled', off ? 'true' : 'false');
+      g.title = off ? 'Add another format to reorder them' : 'Drag to reorder (or focus it and press Up or Down): jobs list your formats in this order';
+    });
+  }
+  tfRows.addEventListener('pointerdown', function (ev) {
+    var grip = ev.target.closest('.fr-grip'); if (!grip || ev.button > 0 || tfOwnRows().length < 2) return;
+    ev.preventDefault();
+    var row = grip.closest('tr');
+    tfDrag = { id: ev.pointerId, startY: ev.clientY };
+    grip.setPointerCapture(ev.pointerId); row.classList.add('fr-dragging');
+    function own(el) { return el && el.classList.contains('fr-tf-own'); }
+    function move(e) {
+      if (!tfDrag || e.pointerId !== tfDrag.id) return;
+      row.style.transform = 'translateY(' + (e.clientY - tfDrag.startY) + 'px)';
+      var r = row.getBoundingClientRect(), mid = r.top + r.height / 2, prev = row.previousElementSibling, next = row.nextElementSibling;
+      if (own(next)) { var nr = next.getBoundingClientRect(); if (mid > nr.top + nr.height / 2) { tfRows.insertBefore(next, row); tfDrag.startY += nr.height; } }
+      if (own(prev)) { var pr = prev.getBoundingClientRect(); if (mid < pr.top + pr.height / 2) { tfRows.insertBefore(prev, row.nextSibling); tfDrag.startY -= pr.height; } }
+      row.style.transform = 'translateY(' + (e.clientY - tfDrag.startY) + 'px)';
+    }
+    function up(e) {
+      if (!tfDrag || e.pointerId !== tfDrag.id) return;
+      grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up);
+      row.classList.remove('fr-dragging'); row.style.transform = ''; tfDrag = null;
+      tfSetDirty(tfChanged());
+    }
+    grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+  });
+  tfRows.addEventListener('keydown', function (ev) {
+    var grip = ev.target.closest('.fr-grip'); if (!grip || (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown')) return;
+    ev.preventDefault();
+    var row = grip.closest('tr'), other = ev.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
+    if (!other || !other.classList.contains('fr-tf-own')) return;
+    if (ev.key === 'ArrowUp') tfRows.insertBefore(other, row.nextSibling); else tfRows.insertBefore(other, row);
+    tfSetDirty(tfChanged());
+  });
   function tfSetDirty(d) { tfDirty = d; $('#fr-tf-apply').disabled = $('#fr-tf-reset').disabled = !d; }
   function tfList() {
     return Array.prototype.map.call(tfRows.querySelectorAll('tr.fr-tf-own'), function (tr) {
@@ -1038,7 +1090,7 @@ $frCsrf = $var['csrf_token'] ?? '';
   });
   tfRows.closest('table').addEventListener('click', function (ev) {
     var t = ev.target;
-    if (t.classList.contains('fr-tf-del')) { t.closest('tr').remove(); tfSetDirty(tfChanged()); return; }
+    if (t.classList.contains('fr-tf-del')) { t.closest('tr').remove(); tfGrips(); tfSetDirty(tfChanged()); return; }
     if (!t.classList.contains('fr-tf-test')) return;
     // Test: the row's format as it stands (an own format needn't be applied first) on the test folder.
     var tr = t.closest('tr'), own = tr.querySelector('.fr-tf-fmt'), fmt = own ? own.value.trim() : t.getAttribute('data-fmt');
@@ -1076,14 +1128,25 @@ $frCsrf = $var['csrf_token'] ?? '';
       return { verdict: m ? m[1] : '', summary: m ? m[2] : '', rest: lines.join('\n') || '(no output)' };
     }).catch(function (e) { done('FAILED'); return { verdict: '', summary: '', rest: e.message }; });
   }
+  // A new format goes after the user's own ones, above the built-in ones.
   $('#fr-tf-add').onclick = function () {
-    tfRows.insertAdjacentHTML('beforeend', tfRow({ id: '', format: '', builtin: false }));
-    tfRows.lastElementChild.querySelector('input').focus(); tfSetDirty(tfChanged()); tfTestable();
+    var own = tfOwnRows(), last = own[own.length - 1];
+    if (last) last.insertAdjacentHTML('afterend', tfRow({ id: '', format: '', builtin: false }));
+    else tfRows.insertAdjacentHTML('afterbegin', tfRow({ id: '', format: '', builtin: false }));
+    tfNewRow = last ? last.nextElementSibling : tfRows.firstElementChild;
+    tfNewRow.querySelector('input.fr-tf-name').focus(); tfGrips(); tfSetDirty(tfChanged()); tfTestable();
   };
   $('#fr-tf-reset').onclick = function () { tfSetDirty(false); drawFormats(); };
   $('#fr-tf-apply').onclick = function () {
     var list = tfList();
-    api('save-formats', { FORMATS: JSON.stringify(list) }).then(function () { tfSetDirty(false); return refresh(); }).catch(function (e) { alertBox(e.message); });
+    // Started from a job editor's Add a format...: once applied, that editor picks the new format and comes back into view.
+    var back = tfFromEditor && form.style.display !== 'none' && tfFromEditor.querySelector('.fr-tf-name') ? tfFromEditor.querySelector('.fr-tf-name').value.trim() : '';
+    api('save-formats', { FORMATS: JSON.stringify(list) }).then(function () { tfSetDirty(false); return refresh(); }).then(function () {
+      tfFromEditor = null;
+      if (!back || form.style.display === 'none' || !(state.formats || []).some(function (x) { return x.id === back; })) return;
+      fillFormats(back); saveState();
+      f('TIME_FORMAT').scrollIntoView({ block: 'center', behavior: 'smooth' }); f('TIME_FORMAT').focus({ preventScroll: true });
+    }).catch(function (e) { alertBox(e.message); });
   };
 
   // Settings: folded or not, remembered in this browser (collapsed until opened once).
@@ -1325,22 +1388,39 @@ $frCsrf = $var['csrf_token'] ?? '';
     $('#fr-saved').textContent = ''; clearFieldErrs();
     limitRows(); schedRow(); folderHelp();
     editorStart = editorKey(); saveState();
+    // A job that needs attention opens with the field at fault in red, saying what is wrong (as a failed save would).
+    if (j && j.problem) showSaveError(j.problem.charAt(0).toUpperCase() + j.problem.slice(1));
     form.style.display = 'block';
     drawJobs();
     var top = j && $('#fr-jobs .fr-card.fr-editing');
     (top || form).scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   // The editor's format menu: every format, the job's own selected (kept even if it is gone, so saving says so).
-  // In the server's order (a new job gets the first); Any built-in format, a catch-all, last after a divider.
+  // In the server's order (a new job gets the first). Any built-in format is a test tool, not offered (still shown for
+  // a job that already uses it); after a divider, Add a format... takes the user to Settings to write one.
   function tfFirst() { var l = (state.formats || []).filter(function (x) { return x.id !== 'auto'; }); return l.length ? l[0].id : 'auto'; }
   function fillFormats(sel) {
-    var list = state.formats || [], auto = list.filter(function (x) { return x.id === 'auto'; });
+    var list = state.formats || [];
     var opt = function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.label) + (x.format ? ' (' + esc(x.format) + ')' : '') + '</option>'; };
-    var h = list.filter(function (x) { return x.id !== 'auto'; }).map(opt);
-    if (auto.length) h.push('<option disabled>\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500</option>', opt(auto[0]));
+    var h = list.filter(function (x) { return x.id !== 'auto' || x.id === sel; }).map(opt);
     if (!list.some(function (x) { return x.id === sel; })) h.push('<option value="' + esc(sel) + '">' + esc(sel) + ' (no longer exists)</option>');
-    f('TIME_FORMAT').innerHTML = h.join(''); f('TIME_FORMAT').value = sel;
+    h.push('<option disabled>\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500</option>', '<option value="" data-add="1">Add a format...</option>');
+    var el = f('TIME_FORMAT'); el.innerHTML = h.join(''); el.value = sel; el._frPrev = sel;
   }
+  var tfFromEditor = null;   // the row Add a format... added
+  f('TIME_FORMAT').addEventListener('change', function (ev) {
+    var el = f('TIME_FORMAT');
+    var o = el.options[el.selectedIndex];
+    if (!o || !o.hasAttribute('data-add')) { el._frPrev = el.value; return; }
+    // Add a format...: keep the job's format, open Settings at Recording time formats and start a new row there.
+    // The editor stays open with its changes; the new format can be picked here once applied.
+    ev.stopImmediatePropagation(); el.value = el._frPrev;
+    showSettings(true);
+    var add = $('#fr-tf-add'); add.click();
+    var row = tfNewRow; tfFromEditor = row;
+    $('#fr-tf-rows').closest('.fr-tf-box').scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (row) row.querySelector('input').focus({ preventScroll: true });
+  });
   // The time format only applies when the time is read from names.
   function timeFormatRow() { f('TIME_FORMAT').disabled = f('UNREAD_NOTIFY').disabled = f('AGE_FROM').value !== 'name'; }
   f('AGE_FROM').addEventListener('change', timeFormatRow);
