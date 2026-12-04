@@ -3,7 +3,7 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "nvr-footage-retention">
 <!ENTITY author    "Maxwell Luong">
-<!ENTITY version   "2026.12.04.1">
+<!ENTITY version   "2026.12.04.2">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/nvr-footage-retention.plg">
 <!ENTITY supportURL "https://github.com/maxandcheeses/unraid-nvr-footage-retention/issues">
 <!-- The .txz is attached as a GitHub Release asset (tag vVERSION), not committed to main. -->
@@ -15,6 +15,16 @@
 
   <CHANGES>
 ###&version;
+- Any built-in format is now at the bottom of the formats list and the job
+  editor's list, set apart from the rest, since it is a catch-all.
+- New jobs start on the first format in the list. UniFi Protect is no longer
+  the default, and isn't listed first (correcting the notes for
+  2026.12.04.1). Existing jobs keep their format.
+- The folder to test formats on is now in the formats table, under Any
+  built-in format. Its folder browser opens right under the box, and the Test
+  buttons stay off until a folder is chosen.
+
+###2026.12.04.1
 - New built-in recording time formats for Reolink (FTP uploads), Frigate and
   Dahua (FTP uploads). Frigate and Dahua read the date from their folders;
   Frigate writes times in UTC. Test them on your folder under Settings,
