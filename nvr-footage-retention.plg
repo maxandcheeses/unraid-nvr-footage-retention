@@ -3,7 +3,7 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "nvr-footage-retention">
 <!ENTITY author    "Maxwell Luong">
-<!ENTITY version   "2026.12.04.2">
+<!ENTITY version   "2026.12.04.3">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/nvr-footage-retention.plg">
 <!ENTITY supportURL "https://github.com/maxandcheeses/unraid-nvr-footage-retention/issues">
 <!-- The .txz is attached as a GitHub Release asset (tag vVERSION), not committed to main. -->
@@ -15,6 +15,20 @@
 
   <CHANGES>
 ###&version;
+- A job whose own time format no longer exists (for example after the
+  formats file was edited by hand) is now turned off, marked failed and
+  sends an error notification, instead of silently stopping. Opening the job
+  shows the time format in red; pick a format, then set Enabled to Yes.
+- A format a job uses can't be removed or renamed: pick another format in
+  that job first.
+- Your own formats are listed first, and you can drag them into your own
+  order (Apply saves it). The job editor lists them in that order.
+- The job editor's time format list ends with Add a format..., which opens
+  Settings with a new format to write. Once you apply it, the editor picks
+  it. Any built-in format is no longer offered there; it stays in Settings
+  for testing a folder.
+
+###2026.12.04.2
 - Any built-in format is now at the bottom of the formats list and the job
   editor's list, set apart from the rest, since it is a catch-all.
 - New jobs start on the first format in the list. UniFi Protect is no longer
