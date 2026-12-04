@@ -3,7 +3,7 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "nvr-footage-retention">
 <!ENTITY author    "Maxwell Luong">
-<!ENTITY version   "2026.12.03">
+<!ENTITY version   "2026.12.04">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/nvr-footage-retention.plg">
 <!ENTITY supportURL "https://github.com/maxandcheeses/unraid-nvr-footage-retention/issues">
 <!-- The .txz is attached as a GitHub Release asset (tag vVERSION), not committed to main. -->
@@ -15,6 +15,32 @@
 
   <CHANGES>
 ###&version;
+- Global schedule: one schedule, set under Settings, can check every job that
+  uses it, one after another. A job that fails, has broken settings or is still
+  running doesn't stop the others. Jobs can also use one global choice of
+  notifications. New jobs use both; existing jobs keep their own until changed.
+- Job names: a job's name can now be changed at any time. Its ID, used in file
+  names and on the command line, stays the same.
+- Order the jobs: drag a job card by its handle, or focus the handle and press
+  Up or Down. New jobs go to the bottom.
+- Job cards have Run and Browse buttons, and a menu with Preview run, Edit,
+  Duplicate and Delete. Duplicate starts a new job with the same settings,
+  except the name and folder. The editor now opens attached under its job.
+- Settings: each section has its own Apply and Reset, which turn off again if
+  a change is undone, and the sections line up like the job editor. New
+  settings: the order Browse opens in, the player's keyboard shortcuts, and how
+  many hours a folder must be empty before it is removed.
+- Browse: Preview on a folder plays all its clips in the current sort order,
+  and the player stays open between clips instead of flickering.
+- Saving a job: Save stays off until something changes, errors show in red
+  under the field they are about, and empty number fields become 0.
+- Confirmation prompts answer to Y or Enter for yes and N or Esc for no.
+- Dropdowns have room for their arrow, and the page stays centred on very wide
+  screens.
+- The preview player's files are served with a policy that stops them running
+  scripts, even if opened directly.
+
+###2026.12.03
 - Initial release of NVR Footage Retention. Each job watches one folder of camera
   recordings, such as the folder an NVR backs up to over SMB, and deletes the
   oldest recordings first when the folder passes its size limit, the disk
