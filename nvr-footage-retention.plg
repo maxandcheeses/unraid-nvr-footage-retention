@@ -3,7 +3,7 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "nvr-footage-retention">
 <!ENTITY author    "Maxwell Luong">
-<!ENTITY version   "2026.12.04">
+<!ENTITY version   "2026.12.04.1">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/nvr-footage-retention.plg">
 <!ENTITY supportURL "https://github.com/maxandcheeses/unraid-nvr-footage-retention/issues">
 <!-- The .txz is attached as a GitHub Release asset (tag vVERSION), not committed to main. -->
@@ -15,6 +15,18 @@
 
   <CHANGES>
 ###&version;
+- New built-in recording time formats for Reolink (FTP uploads), Frigate and
+  Dahua (FTP uploads). Frigate and Dahua read the date from their folders;
+  Frigate writes times in UTC. Test them on your folder under Settings,
+  Recording time formats, before picking one for a job.
+- Any built-in format also reads times written as 14 digits in a row, as
+  Reolink names its files.
+- The formats are listed generic first, then by NVR from A to Z. In the job
+  editor, the default (UniFi Protect) is listed first.
+- The Recording time formats section has a shorter description, with the
+  format codes shown under the table where you write a format.
+
+###2026.12.04
 - Global schedule: one schedule, set under Settings, can check every job that
   uses it, one after another. A job that fails, has broken settings or is still
   running doesn't stop the others. Jobs can also use one global choice of
