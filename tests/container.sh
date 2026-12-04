@@ -124,6 +124,19 @@ check "and passes when it reads every file"        grep -q 'PASSED: the format r
 rm -f /mnt/testpool/tf/cam_*
 check "a folder of only hidden files fails"        grep -q 'FAILED: no files to test in this folder (only hidden ones)' <<<"$(php_get '{"action":"test-format","PATH":"/mnt/testpool/tf","FORMAT":""}')"
 rm -rf /mnt/testpool/tf
+# The NVR built-ins read their own layouts (test-format takes the format itself, as the page sends it).
+fmt_of() { php -r 'require "/usr/local/emhttp/plugins/nvr-footage-retention/include/common.php"; echo BUILTIN_FORMATS[$argv[1]][1];' "$1"; }
+mkdir -p /mnt/testpool/tfr /mnt/testpool/tff/2026-12-02/20/front /mnt/testpool/tfd/SN123/2026-12-02/001/dav/20
+: > /mnt/testpool/tfr/Driveway_00_20261202202257.mp4
+: > /mnt/testpool/tff/2026-12-02/20/front/22.57.mp4
+: > "/mnt/testpool/tfd/SN123/2026-12-02/001/dav/20/20.22.57-20.37.57[M][0@0][0].dav"
+for nvr in reolink:tfr frigate:tff dahua:tfd; do
+  F=$(fmt_of "${nvr%%:*}"); D=${nvr#*:}
+  check "the ${nvr%%:*} format reads its files"   grep -q '2026-12-02 20:22:57' <<<"$("$FR" test-format /mnt/testpool/"$D" "$F")"
+done
+check "any built-in format reads 14 digits"       grep -q '2026-12-02 20:22:57' <<<"$("$FR" test-format /mnt/testpool/tfr "")"
+check "status lists the NVR formats with examples" grep -q '"id":"frigate","label":"Frigate".*"example":"2026-12-02' <<<"$(php_get '{"action":"status"}')"
+rm -rf /mnt/testpool/tfr /mnt/testpool/tff /mnt/testpool/tfd
 
 echo "== names the time format can't read"
 U=/mnt/testpool/un; mkdir -p $U/.thumbs; : > "$U/Cam 12-2-2026, 8.22.57pm PST.mp4"; : > $U/.thumbs/a.jpg; : > $U/notes.txt

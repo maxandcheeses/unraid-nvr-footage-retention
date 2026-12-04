@@ -70,11 +70,14 @@ Files are then sorted by that time, oldest first (and by modified time where two
 
 | Format | Written | Example |
 |---|---|---|
-| UniFi Protect (default) | `{M}-{D}-{YYYY}, {h}.{mm}.{ss}{ap}` | `12-2-2026, 8.22.57pm` |
+| Any built-in format | | any of the formats below that are in the file name, with some leeway in the separators |
 | Date and time with dashes | `{YYYY}-{MM}-{DD}_{hh}-{mm}-{ss}` | `2026-12-02_20-22-57` |
-| ISO 8601 | `{YYYY}-{MM}-{DD}T{hh}:{mm}:{ss}` | `2026-12-02T20:22:57` |
 | Digits only | `{YYYY}{MM}{DD}_{hh}{mm}{ss}` | `20261202_202257` |
-| Any built-in format | | any of the above, with some leeway in the separators |
+| ISO 8601 | `{YYYY}-{MM}-{DD}T{hh}:{mm}:{ss}` | `2026-12-02T20:22:57` |
+| Dahua (FTP) | `{YYYY}-{MM}-{DD}/{*}/{*}/{*}/{hh}.{mm}.{ss}` | `2026-12-02/001/dav/20/20.22.57-20.37.57[M][0@0][0].dav` |
+| Frigate | `{YYYY}-{MM}-{DD}/{hh}/{*}/{mm}.{ss}` | `2026-12-02/20/front/22.57.mp4` (date and hour from the folders; Frigate writes UTC times, so protection by recent days is off by your time zone's offset) |
+| Reolink (FTP) | `{YYYY}{MM}{DD}{hh}{mm}{ss}` | `Driveway_00_20261202202257.mp4` |
+| UniFi Protect (default) | `{M}-{D}-{YYYY}, {h}.{mm}.{ss}{ap}` | `12-2-2026, 8.22.57pm` |
 
 Add your own there for another NVR, or if a format changes. Write how the time appears in a name, with
 `{YYYY}` year, `{MM}` or `{M}` month, `{DD}` or `{D}` day (two digits, or one or two), `{hh}` or `{h}` hour,

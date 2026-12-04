@@ -12,18 +12,22 @@ const RUN_DIR   = '/var/run/' . PLUGIN;
 const LOG       = '/var/log/' . PLUGIN . '.log';
 const GLOBAL_CFG = CFG_DIR . '/' . PLUGIN . '.cfg';   // settings for all jobs
 const FORMATS_FILE = CFG_DIR . '/time-formats.list';   // the user's own recording time formats: "name<TAB>format" a line
-/* Built-in recording time formats: same as the script's builtin_format. auto: any of them (the script's own rules). */
+/* Built-in recording time formats: same as the script's builtin_format. auto: any of them (the script's own rules).
+ * Listed generic first, then by NVR, each group A-Z (the page and the editor show them in this order). */
 const BUILTIN_FORMATS = [
-    'unifi'   => ['UniFi Protect', '{M}-{D}-{YYYY}, {h}.{mm}.{ss}{ap}'],
-    'iso'     => ['Date and time with dashes', '{YYYY}-{MM}-{DD}_{hh}-{mm}-{ss}'],
-    'iso-t'   => ['ISO 8601', '{YYYY}-{MM}-{DD}T{hh}:{mm}:{ss}'],
-    'compact' => ['Digits only', '{YYYY}{MM}{DD}_{hh}{mm}{ss}'],
     'auto'    => ['Any built-in format', ''],
+    'iso'     => ['Date and time with dashes', '{YYYY}-{MM}-{DD}_{hh}-{mm}-{ss}'],
+    'compact' => ['Digits only', '{YYYY}{MM}{DD}_{hh}{mm}{ss}'],
+    'iso-t'   => ['ISO 8601', '{YYYY}-{MM}-{DD}T{hh}:{mm}:{ss}'],
+    'dahua'   => ['Dahua (FTP)', '{YYYY}-{MM}-{DD}/{*}/{*}/{*}/{hh}.{mm}.{ss}', '2026-12-02/001/dav/20/20.22.57-20.37.57[M][0@0][0].dav'],
+    'frigate' => ['Frigate', '{YYYY}-{MM}-{DD}/{hh}/{*}/{mm}.{ss}', '2026-12-02/20/front/22.57.mp4'],
+    'reolink' => ['Reolink (FTP)', '{YYYY}{MM}{DD}{hh}{mm}{ss}', 'Driveway_00_20261202202257.mp4'],
+    'unifi'   => ['UniFi Protect', '{M}-{D}-{YYYY}, {h}.{mm}.{ss}{ap}'],
 ];
 /* Every format a job can pick: id => [label, format, built in]. The user's own are read as data, like the jobs. */
 function time_formats() {
     $all = [];
-    foreach (BUILTIN_FORMATS as $id => $f) $all[$id] = ['label' => $f[0], 'format' => $f[1], 'builtin' => true];
+    foreach (BUILTIN_FORMATS as $id => $f) $all[$id] = ['label' => $f[0], 'format' => $f[1], 'builtin' => true] + (isset($f[2]) ? ['example' => $f[2]] : []);
     foreach (is_file(FORMATS_FILE) ? file(FORMATS_FILE, FILE_IGNORE_NEW_LINES) : [] as $line) {
         $p = explode("\t", $line, 2);
         if (count($p) === 2 && preg_match(RE_JOB, $p[0]) && !isset($all[$p[0]]) && $p[1] !== '' && valid_time_format($p[1]))

@@ -201,11 +201,14 @@ valid_int()   { [[ $1 =~ ^[0-9]{1,7}$ ]]; }
 # Keep the built-in ones the same as BUILTIN_FORMATS in common.php.
 builtin_format() {  # id: prints its format ("" for auto); fails for an id that isn't built in
   case $1 in
-    unifi)   echo '{M}-{D}-{YYYY}, {h}.{mm}.{ss}{ap}' ;;
-    iso)     echo '{YYYY}-{MM}-{DD}_{hh}-{mm}-{ss}' ;;
-    iso-t)   echo '{YYYY}-{MM}-{DD}T{hh}:{mm}:{ss}' ;;
-    compact) echo '{YYYY}{MM}{DD}_{hh}{mm}{ss}' ;;
     auto)    echo '' ;;
+    iso)     echo '{YYYY}-{MM}-{DD}_{hh}-{mm}-{ss}' ;;
+    compact) echo '{YYYY}{MM}{DD}_{hh}{mm}{ss}' ;;
+    iso-t)   echo '{YYYY}-{MM}-{DD}T{hh}:{mm}:{ss}' ;;
+    dahua)   echo '{YYYY}-{MM}-{DD}/{*}/{*}/{*}/{hh}.{mm}.{ss}' ;;   # Dahua FTP: 2026-12-02/001/dav/20/20.22.57-20.37.57[M][0@0][0].dav
+    frigate) echo '{YYYY}-{MM}-{DD}/{hh}/{*}/{mm}.{ss}' ;;           # Frigate: 2026-12-02/20/front/22.57.mp4 (UTC)
+    reolink) echo '{YYYY}{MM}{DD}{hh}{mm}{ss}' ;;                    # Reolink FTP: Driveway_00_20261202202257.mp4
+    unifi)   echo '{M}-{D}-{YYYY}, {h}.{mm}.{ss}{ap}' ;;
     *) return 1 ;;
   esac
 }
@@ -345,7 +348,7 @@ resolve_dir() {
 #   key <TAB> mtime <TAB> bytes on disk <TAB> deletable (1|0) <TAB> path relative to DIR
 # key is when the recording was made, in seconds: with AGE_FROM=name the date and time in the file name
 # in the job's TIME_FORMAT, read from the name, or from the path when the format holds a / (with auto: M-D-YYYY,
-# h.mm.ssam as UniFi Protect writes it, or YYYY-MM-DD_HH-MM-SS / YYYYMMDD_HHMMSS and the like), else a YYYY-MM-DD date
+# h.mm.ssam as UniFi Protect writes it, or YYYY-MM-DD_HH-MM-SS / YYYYMMDD_HHMMSS / YYYYMMDDHHMMSS and the like), else a YYYY-MM-DD date
 # in the file name or one of its folders (midnight), else the modified time. TIME_FORMAT tokens: {YYYY} year,
 # {MM}/{M} month, {DD}/{D} day (two digits / one or two), {hh}/{h} hour, {mm} minutes, {ss} seconds, {ap} am or
 # pm, {*} any text within one name; anything else is matched as written. A key more than a
@@ -417,6 +420,9 @@ scan() {
           if (ok(a[4], a[2] + 0, a[3] + 0, h, a[7] + 0, a[8] + 0)) key = mktime(a[4] " " a[2] " " a[3] " " h " " a[7] " " a[8])
         } else if (match(n, /((19|20)[0-9][0-9])-?([01][0-9])-?([0-3][0-9])[T_ ]([0-2][0-9])[.:-]?([0-5][0-9])[.:-]?([0-5][0-9])/, a)) {
           if (ok(a[1], a[3] + 0, a[4] + 0, a[5] + 0, a[6] + 0, a[7] + 0)) key = mktime(a[1] " " a[3] " " a[4] " " a[5] " " a[6] " " a[7])
+        } else if (match(n, /(^|[^0-9])((19|20)[0-9][0-9])([01][0-9])([0-3][0-9])([0-2][0-9])([0-5][0-9])([0-5][0-9])([^0-9]|$)/, a)) {
+          # 14 digits on their own (Reolink): YYYYMMDDHHMMSS
+          if (ok(a[2], a[4] + 0, a[5] + 0, a[6] + 0, a[7] + 0, a[8] + 0)) key = mktime(a[2] " " a[4] " " a[5] " " a[6] " " a[7] " " a[8])
         }
       }
       src = key >= 0 ? "f" : ""

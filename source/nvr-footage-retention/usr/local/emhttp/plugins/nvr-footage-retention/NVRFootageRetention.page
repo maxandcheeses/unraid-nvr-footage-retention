@@ -35,7 +35,8 @@ $frCsrf = $var['csrf_token'] ?? '';
 #nvr-footage-retention .fr-tfmt { width: auto; border-collapse: collapse; margin: 0.4em 0; }
 #nvr-footage-retention .fr-tfmt th, #nvr-footage-retention .fr-tfmt td { padding: 3px 14px 3px 0; text-align: left; font-weight: normal; border: 0; background: none; vertical-align: middle; }
 #nvr-footage-retention .fr-tfmt th { color: #888; font-size: 0.9em; }
-#nvr-footage-retention .fr-tfmt td.fr-ex { color: #888; font-size: 0.9em; white-space: nowrap; }
+#nvr-footage-retention .fr-tfmt td.fr-ex { color: #888; font-size: 0.9em; }
+#nvr-footage-retention .fr-tfmt td.fr-ex span { display: inline-block; max-width: 17em; white-space: normal; overflow-wrap: anywhere; }   /* a long example wraps (the theme sets nowrap on cells) */   /* a long example wraps */
 #nvr-footage-retention .fr-tfmt input[type=text] { margin: 0; width: 12em; }
 #nvr-footage-retention .fr-tfmt input.fr-tf-fmt { width: 22em; font-family: monospace; }
 #nvr-footage-retention .fr-tfmt code { font-size: 0.95em; }
@@ -510,19 +511,18 @@ $frCsrf = $var['csrf_token'] ?? '';
 <dl><dt>&nbsp;</dt><dd><div class="fr-nbtns"><input type="button" id="fr-pv-apply" value="Apply" disabled><input type="button" id="fr-pv-reset" value="Reset" disabled></div></dd></dl>
 
 <div class="fr-section fr-head"><span class="fr-grow">Recording time formats</span></div>
-<div class="fr-intro">How the date and time a clip was recorded appear in its file name, so the oldest footage is deleted
-  first. Each job picks one (Edit &rarr; Advanced); UniFi Protect is the default. Add your own for another NVR, or if a
-  format changes: write how the time appears, with <code>{YYYY}</code> year, <code>{MM}</code> or <code>{M}</code> month,
-  <code>{DD}</code> or <code>{D}</code> day (two digits, or one or two), <code>{hh}</code> or <code>{h}</code> hour,
-  <code>{mm}</code> minutes, <code>{ss}</code> seconds, <code>{ap}</code> am/pm and <code>{*}</code> for any other text;
-  the rest is matched as written. Include a <code>/</code> to read it from the folders too, for example
-  <code>{YYYY}/{MM}/{DD}/{hh}</code>.</div>
+<div class="fr-intro">How the recording time is written in file names, so the oldest footage is deleted first. Each job
+  picks one (Edit &rarr; Advanced); UniFi Protect is the default. Add your own if your NVR names files differently.</div>
 <dl><dt>Test formats on the folder:</dt><dd><div class="fr-pathbox"><input type="text" id="fr-tf-dir" class="fr-wide" spellcheck="false" autocomplete="off" placeholder="click to browse, or type a path"
   data-pickfilter="HIDE_FILES_FILTER" data-pickroot="/mnt" data-pickfolders="true"></div>
   <span class="fr-help">Test reads the names of this folder's files to show which recording times a format reads; it deletes nothing</span></dd></dl>
 <dl><dt>Formats:</dt><dd><div class="fr-tf-box">
 <table class="fr-tfmt"><thead><tr><th>Name</th><th>Format</th><th>Example</th><th></th></tr></thead><tbody id="fr-tf-rows"></tbody></table>
-<div id="fr-tf-res" class="fr-tf-res" hidden></div><pre id="fr-tf-out" class="fr-sub fr-tf-out" hidden></pre></div></dd></dl>
+<div id="fr-tf-res" class="fr-tf-res" hidden></div><pre id="fr-tf-out" class="fr-sub fr-tf-out" hidden></pre></div>
+  <span class="fr-help">in a format: <code>{YYYY}</code> year, <code>{MM}</code> month, <code>{DD}</code> day, <code>{hh}</code> hour,
+  <code>{mm}</code> minutes, <code>{ss}</code> seconds, <code>{ap}</code> am/pm, <code>{*}</code> any text
+  (<code>{M}</code>, <code>{D}</code>, <code>{h}</code>: one or two digits). Add <code>/</code> to read part from folders, e.g.
+  <code>{YYYY}/{MM}/{DD}/{hh}</code></span></dd></dl>
 <dl><dt>&nbsp;</dt><dd><div class="fr-nbtns"><input type="button" id="fr-tf-add" value="Add format"><input type="button" id="fr-tf-apply" value="Apply" disabled><input type="button" id="fr-tf-reset" value="Reset" disabled></div></dd></dl>
 </div>
 
@@ -991,8 +991,8 @@ $frCsrf = $var['csrf_token'] ?? '';
     return fmt.replace(/\{(YYYY|MM|M|DD|D|hh|h|mm|ss|ap|\*)\}/g, function (_, t) { return v[t]; });
   }
   function tfRow(x) {
-    if (x.builtin) return '<tr><td>' + esc(x.label) + '</td><td>' + (x.format ? '<code>' + esc(x.format) + '</code>' : '<span class="fr-sub">any of the formats above (and similar)</span>') +
-      '</td><td class="fr-ex">' + (x.format ? esc(tfSample(x.format)) : '') + '</td><td><input type="button" class="fr-tf-test" value="Test" data-fmt="' +
+    if (x.builtin) return '<tr><td>' + esc(x.label) + '</td><td>' + (x.format ? '<code>' + esc(x.format) + '</code>' : '<span class="fr-sub">any of the formats below that are in the file name (and similar)</span>') +
+      '</td><td class="fr-ex">' + '<span>' + (x.example ? esc(x.example) : x.format ? esc(tfSample(x.format)) : '') + '</span>' + '</td><td><input type="button" class="fr-tf-test" value="Test" data-fmt="' +
       esc(x.format) + '"><span class="fr-sub">built in</span></td></tr>';
     return '<tr class="fr-tf-own"><td><input type="text" class="fr-tf-name" maxlength="40" placeholder="name" value="' + esc(x.id) + '"></td>' +
       '<td><input type="text" class="fr-tf-fmt" maxlength="120" spellcheck="false" placeholder="{YYYY}{MM}{DD}-{hh}{mm}{ss}" value="' + esc(x.format) + '"></td>' +
@@ -1271,7 +1271,7 @@ $frCsrf = $var['csrf_token'] ?? '';
   // must be the new job's own.
   function openEditor(j, copy) {
     var c = j ? j.cfg : copy ? Object.assign({}, copy.cfg, { NAME: '', DISK: '', FOLDER: '' }) : { ENABLED: 'yes', DISK: '', FOLDER: '', SIZE_LIMIT_GB: '0', FREE_MIN: '0', FREE_UNIT: 'pct', MAX_AGE_DAYS: '0',
-      KEEP_DAYS: '1', HEADROOM_PCT: '5', AGE_FROM: 'name', TIME_FORMAT: 'unifi', UNREAD_NOTIFY: 'error', MATCH: '', REMOVE_EMPTY: 'yes', EMPTY_HOURS: '1', SCHEDULE: 'global', JOB_NOTIFY: 'global' };   // a new job uses the global schedule and notifications
+      KEEP_DAYS: '1', HEADROOM_PCT: '5', AGE_FROM: 'name', TIME_FORMAT: TF_DEFAULT, UNREAD_NOTIFY: 'error', MATCH: '', REMOVE_EMPTY: 'yes', EMPTY_HOURS: '1', SCHEDULE: 'global', JOB_NOTIFY: 'global' };   // a new job uses the global schedule and notifications
     editing = j ? j.name : null;
     $('#fr-editor-title').textContent = j ? 'Edit job ' + jobLabel(j) : copy ? 'Add job (a copy of ' + jobLabel(copy) + ')' : 'Add job';
     f('NEW').value = j ? '0' : '1';
@@ -1311,9 +1311,12 @@ $frCsrf = $var['csrf_token'] ?? '';
     (top || form).scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   // The editor's format menu: every format, the job's own selected (kept even if it is gone, so saving says so).
+  // The default (what a new job gets) first, marked as such; then the rest in the server's order.
+  var TF_DEFAULT = 'unifi';
   function fillFormats(sel) {
-    var list = state.formats || [], h = list.map(function (x) {
-      return '<option value="' + esc(x.id) + '">' + esc(x.label) + (x.format ? ' (' + esc(x.format) + ')' : '') + '</option>';
+    var list = (state.formats || []).slice().sort(function (a, b) { return (b.id === TF_DEFAULT) - (a.id === TF_DEFAULT); });
+    var h = list.map(function (x) {
+      return '<option value="' + esc(x.id) + '">' + esc(x.label) + (x.id === TF_DEFAULT ? ', the default' : '') + (x.format ? ' (' + esc(x.format) + ')' : '') + '</option>';
     });
     if (!list.some(function (x) { return x.id === sel; })) h.push('<option value="' + esc(sel) + '">' + esc(sel) + ' (no longer exists)</option>');
     f('TIME_FORMAT').innerHTML = h.join(''); f('TIME_FORMAT').value = sel;
