@@ -11,7 +11,10 @@ const MEDIA_TYPES = [
 ];
 const CHUNK = 1 << 20;
 
-function refuse($code, $msg) { http_response_code($code); header('Content-Type: text/plain'); echo $msg; exit; }
+function refuse($code, $msg) {
+    http_response_code($code); header('Content-Type: text/plain'); header('X-Content-Type-Options: nosniff');
+    header("Content-Security-Policy: default-src 'none'; sandbox"); echo $msg; exit;
+}
 
 $job  = (string)($_GET['JOB'] ?? '');
 $path = trim((string)($_GET['PATH'] ?? ''), '/');
@@ -51,6 +54,9 @@ header('Content-Length: ' . ($end - $start + 1));
 header('Content-Disposition: inline; filename*=UTF-8\'\'' . rawurlencode(basename($real)));
 header('Cache-Control: private, max-age=300');
 header('X-Content-Type-Options: nosniff');
+// Even opened on its own, what is served here can never run a script or load anything (it only plays in the page's
+// own player, which this doesn't affect).
+header("Content-Security-Policy: default-src 'none'; sandbox");
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') exit;
 
 $fh = fopen($real, 'rb');

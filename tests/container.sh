@@ -85,6 +85,13 @@ check "the page turns that off"                   bash -c "$(declare -f php_post
 check "and refuses anything but 0 or 1"           grep -q 'invalid PREVIEW_AUTOPLAY' <<<"$(php_post '{"action":"save-settings","PREVIEW_AUTOPLAY":"yes"}')"
 check "the player opens muted by default"         grep -q '"PREVIEW_MUTE":"1"' <<<"$(php_get '{"action":"status"}')"
 check "a bad mute value is refused"               grep -q 'invalid PREVIEW_MUTE' <<<"$(php_post '{"action":"save-settings","PREVIEW_MUTE":"2"}')"
+check "Browse opens oldest first by default"      grep -q '"BROWSE_SORT":"oldest"' <<<"$(php_get '{"action":"status"}')"
+check "the page sets newest first"                bash -c "$(declare -f php_post php_get); P=$P; php_post '{\"action\":\"save-settings\",\"BROWSE_SORT\":\"newest\"}' | grep -q ok && php_get '{\"action\":\"status\"}' | grep -q '\"BROWSE_SORT\":\"newest\"'"
+check "and refuses any other order"               grep -q 'invalid BROWSE_SORT' <<<"$(php_post '{"action":"save-settings","BROWSE_SORT":"name"}')"
+check "the player keeps its default keys"         grep -q '"PREVIEW_KEYS":""' <<<"$(php_get '{"action":"status"}')"
+check "the page saves changed keys"                bash -c "$(declare -f php_post php_get); P=$P; php_post '{\"action\":\"save-settings\",\"PREVIEW_KEYS\":\"next=j;less=%2C\"}' | grep -q ok && php_get '{\"action\":\"status\"}' | grep -q '\"PREVIEW_KEYS\":\"next=j;less=%2C\"'"
+check "and refuses a malformed list"               grep -q 'invalid PREVIEW_KEYS' <<<"$(php_post '{"action":"save-settings","PREVIEW_KEYS":"next=\"j\""}')"
+php_post '{"action":"save-settings","PREVIEW_KEYS":""}' >/dev/null
 
 echo "== recording time formats"
 check "status lists the built-in formats"          grep -q '"id":"unifi","label":"UniFi Protect"' <<<"$(php_get '{"action":"status"}')"
@@ -260,6 +267,61 @@ check "a duplicate name is refused"                grep -q 'already exists' <<<"
 php_post '{"action":"start","JOB":"web","MODE":"preview"}' >/dev/null; sleep 2
 check "preview started from the page has output"   grep -q 'Preview - nothing is deleted' /var/run/nvr-footage-retention/web.out
 check "delete-job removes it"                      bash -c "$(declare -f php_post); P=$P; php_post '{\"action\":\"delete-job\",\"JOB\":\"web\"}' | grep -q ok && test ! -e $CFG/jobs/web.cfg"
+echo "== job names and IDs"
+check "a new job's ID is made from its name"       grep -q '"job":"front-cameras"' <<<"$(php_post '{"action":"save-job","NEW":"1","JOB":"","NAME":"Front Cameras!","DISK":"testpool","FOLDER":"cams","MAX_AGE_DAYS":"9"}')"
+check "the name is stored as typed"                grep -qx 'NAME="Front Cameras!"' $CFG/jobs/front-cameras.cfg
+check "a second job with that name is refused"     grep -q 'already named' <<<"$(php_post '{"action":"save-job","NEW":"1","JOB":"","NAME":"front cameras!","DISK":"testpool","FOLDER":"cams","MAX_AGE_DAYS":"9"}')"
+check "a name like another's ID gets its own ID"   grep -q '"job":"front-cameras-2"' <<<"$(php_post '{"action":"save-job","NEW":"1","JOB":"","NAME":"Front cameras","DISK":"testpool","FOLDER":"cams","MAX_AGE_DAYS":"9"}')"
+check "renaming keeps the ID and its files"        bash -c "$(declare -f php_post); P=$P; php_post '{\"action\":\"save-job\",\"NEW\":\"0\",\"JOB\":\"front-cameras\",\"NAME\":\"Driveway\"}' | grep -q ok && grep -qx 'NAME=\"Driveway\"' $CFG/jobs/front-cameras.cfg"
+check "a name with a quote is refused"             grep -qi 'invalid name' <<<"$(php_post '{"action":"save-job","NEW":"0","JOB":"front-cameras","NAME":"a\"b"}')"
+check "a new job needs a name or an ID"            grep -q 'Enter a name' <<<"$(php_post '{"action":"save-job","NEW":"1","JOB":"","NAME":"","DISK":"testpool","FOLDER":"cams","MAX_AGE_DAYS":"9"}')"
+check "the script shows the name"                  grep -q 'Job:         Driveway (ID front-cameras)' <<<"$("$FR" status front-cameras)"
+check "and the script refuses a bad name too"      bash -c "sed -i 's/^NAME=.*/NAME=\" lead\"/' $CFG/jobs/front-cameras.cfg; ! \"$FR\" check front-cameras 2>/dev/null"
+php_post '{"action":"delete-job","JOB":"front-cameras"}' >/dev/null; php_post '{"action":"delete-job","JOB":"front-cameras-2"}' >/dev/null
+echo "== job order"
+lastjob() { php_get '{"action":"status"}' | php -r '$j=json_decode(stream_get_contents(STDIN),true)["jobs"]; echo end($j)["name"];'; }
+# shellcheck disable=SC2329  # used inside bash -c below
+firstjob() { php_get '{"action":"status"}' | php -r 'echo json_decode(stream_get_contents(STDIN),true)["jobs"][0]["name"];'; }
+php_post '{"action":"save-job","NEW":"1","JOB":"aaa","NAME":"AAA","DISK":"testpool","FOLDER":"cams","MAX_AGE_DAYS":"9"}' >/dev/null
+check "a new job goes to the bottom"                test "$(lastjob)" = aaa
+check "the saved order puts it first"              bash -c "$(declare -f php_post php_get firstjob); P=$P; php_post '{\"action\":\"save-settings\",\"JOB_ORDER\":\"aaa\"}' | grep -q ok && test \"\$(firstjob)\" = aaa"
+check "a bad order is refused"                      grep -q 'invalid JOB_ORDER' <<<"$(php_post '{"action":"save-settings","JOB_ORDER":"a,,b"}')"
+php_post '{"action":"delete-job","JOB":"aaa"}' >/dev/null
+check "deleting a job takes it out of the order"   bash -c "! grep -q 'JOB_ORDER=\"[^\"]*aaa' $CFG/nvr-footage-retention.cfg"
+echo "== empty folders"
+mkdir -p $W/ef/old $W/ef/new; touch -d '3 hours ago' $W/ef/old
+php_post '{"action":"save-job","NEW":"1","JOB":"ef","NAME":"EF","DISK":"testpool","FOLDER":"cams/ef","MAX_AGE_DAYS":"9","EMPTY_HOURS":"2","SCHEDULE":"disabled"}' >/dev/null
+"$FR" run ef >/dev/null 2>&1 || true
+check "a folder empty longer than the hours goes"   test ! -e $W/ef/old
+check "a newer one stays"                           test -d $W/ef/new
+php_post '{"action":"save-job","JOB":"ef","NAME":"EF","DISK":"testpool","FOLDER":"cams/ef","MAX_AGE_DAYS":"9","EMPTY_HOURS":"0","SCHEDULE":"disabled"}' >/dev/null
+sleep 1; "$FR" run ef >/dev/null 2>&1 || true
+check "0 hours removes it at the next check"        test ! -e $W/ef/new
+check "the watched folder itself stays"             test -d $W/ef
+check "a bad value is refused"                      grep -qi 'invalid' <<<"$(php_post '{"action":"save-job","JOB":"ef","NAME":"EF","DISK":"testpool","FOLDER":"cams/ef","EMPTY_HOURS":"x"}')"
+php_post '{"action":"delete-job","JOB":"ef"}' >/dev/null
+
+echo "== global schedule"
+mkdir -p $W/gl
+php_post '{"action":"save-job","NEW":"1","JOB":"ga","NAME":"GA","DISK":"testpool","FOLDER":"cams/gl","MAX_AGE_DAYS":"9","SCHEDULE":"global","JOB_NOTIFY":"global"}' >/dev/null
+php_post '{"action":"save-job","NEW":"1","JOB":"gb","NAME":"GB","DISK":"testpool","FOLDER":"cams/gl","MAX_AGE_DAYS":"9","SCHEDULE":"global","JOB_NOTIFY":"global"}' >/dev/null
+sed -i 's/^FOLDER=.*/FOLDER="cams\/missing"/' $CFG/jobs/gb.cfg   # gb's folder is gone: its runs fail
+"$FR" apply-schedule >/dev/null
+check "one cron line runs the global jobs"         bash -c "test \$(grep -c ' run-global ' $CFG/nvr-footage-retention.cron) = 1"
+check "and they get no line of their own"          bash -c "! grep -qE ' run g[ab] ' $CFG/nvr-footage-retention.cron"
+check "a failing job doesn't stop the round"       grep -q 'ran 2 job(s), not ok: gb' <<<"$("$FR" run-global)"
+check "so the other one ran"                       grep -qx 'LAST_RESULT="ok"' $CFG/state/ga.state
+check "and the failing one is recorded"            grep -qx 'LAST_RESULT="failed"' $CFG/state/gb.state
+check "the page sets the global schedule"          bash -c "$(declare -f php_post); P=$P; php_post '{\"action\":\"save-settings\",\"GLOBAL_SCHEDULE\":\"0 4 * * *\"}' | grep -q ok && grep -q '^0 4 \* \* \* .* run-global' $CFG/nvr-footage-retention.cron"
+check "and refuses global as the global schedule" grep -qi 'invalid global schedule' <<<"$(php_post '{"action":"save-settings","GLOBAL_SCHEDULE":"global"}')"
+php_post '{"action":"save-settings","GLOBAL_NOTIFY":"error"}' >/dev/null; rm -f $CFG/state/gb.state
+check "a job on global notifications sends what it says" grep -q 'GB failed' <<<"$(sent run gb)"
+php_post '{"action":"save-settings","GLOBAL_NOTIFY":"none"}' >/dev/null; rm -f $CFG/state/gb.state
+check "and nothing when it says none"              test -z "$(sent run gb)"
+php_post '{"action":"save-settings","GLOBAL_SCHEDULE":"disabled"}' >/dev/null
+check "a global schedule of never schedules nothing" bash -c "! grep -q run-global $CFG/nvr-footage-retention.cron 2>/dev/null"
+php_post '{"action":"delete-job","JOB":"ga"}' >/dev/null; php_post '{"action":"delete-job","JOB":"gb"}' >/dev/null
+php_post '{"action":"save-settings","GLOBAL_SCHEDULE":"*/15 * * * *","GLOBAL_NOTIFY":"error,warning"}' >/dev/null
 mkdir -p $W/day1 $W/day2; head -c 3000000 /dev/zero > "$W/day1/a b, c.mp4"; head -c 1000000 /dev/zero > $W/day2/x.mp4; echo n > $W/top.txt
 php_post '{"action":"save-job","NEW":"1","JOB":"web","DISK":"testpool","FOLDER":"cams","MAX_AGE_DAYS":"9"}' >/dev/null
 check "tree before any scan asks for one"          grep -q needs_scan <<<"$(rm -f /var/run/nvr-footage-retention/web.scan; php_get '{"action":"tree","JOB":"web","PATH":""}')"
@@ -268,6 +330,10 @@ check "tree lists folders with their sizes"        bash -c "$(declare -f php_get
 check "tree lists newest first when asked"         bash -c "$(declare -f php_get); P=$P; php_get '{\"action\":\"tree\",\"JOB\":\"web\",\"PATH\":\"\",\"SORT\":\"newest\"}' | grep -q '\"dirs\":\[{\"name\":\"day2\"'"
 check "tree opens a sub-folder"                    grep -q '"name":"a b, c.mp4"' <<<"$(php_get '{"action":"tree","JOB":"web","PATH":"day1"}')"
 check "tree refuses .."                            grep -q 'invalid path' <<<"$(php_get '{"action":"tree","JOB":"web","PATH":"../x"}')"
+check "clips lists every video in the folder"     bash -c "$(declare -f php_get); P=$P; o=\$(php_get '{\"action\":\"clips\",\"JOB\":\"web\",\"PATH\":\"\"}'); grep -q 'a b, c.mp4' <<<\"\$o\" && grep -q 'x.mp4' <<<\"\$o\" && ! grep -q top.txt <<<\"\$o\""
+check "newest first when asked"                    bash -c "$(declare -f php_get); P=$P; php_get '{\"action\":\"clips\",\"JOB\":\"web\",\"PATH\":\"\",\"SORT\":\"newest\"}' | grep -q '\"clips\":\[{\"path\":\"day2\\\\/x.mp4\"'"
+check "only those under the folder asked for"      bash -c "$(declare -f php_get); P=$P; php_get '{\"action\":\"clips\",\"JOB\":\"web\",\"PATH\":\"day2\"}' | php -r '\$j=json_decode(stream_get_contents(STDIN),true); exit(array_column(\$j[\"clips\"],\"path\")===[\"day2/x.mp4\"]?0:1);'"
+check "clips refuses .."                           grep -q 'invalid path' <<<"$(php_get '{"action":"clips","JOB":"web","PATH":"../x"}')"
 check "delete-items refuses .."                    grep -q 'invalid path' <<<"$(php_post '{"action":"delete-items","JOB":"web","PATHS":"[\"../etc\"]"}')"
 check "delete-items deletes the selection"         bash -c "$(declare -f php_post); P=$P; php_post '{\"action\":\"delete-items\",\"JOB\":\"web\",\"PATHS\":\"[\\\"day1\\\",\\\"top.txt\\\"]\"}' | grep -q ok && test ! -e $W/day1 && test ! -e $W/top.txt && test -e $W/day2/x.mp4"
 check "delete-items needs POST"                    grep -q 'POST required' <<<"$(php_get '{"action":"delete-items","JOB":"web","PATHS":"[\"day2\"]"}')"

@@ -39,6 +39,7 @@ jobs:
           # Release notes: the newest CHANGES entry (first ### heading up to the next one).
           awk '/<CHANGES>/{c=1;next} /<\/CHANGES>/{c=0} c&&/^###/{n++;next} c&&n==1' nvr-footage-retention.plg > out/notes.md
           echo "MD5 $MD5"; cat out/notes.md
+          if ! grep -q '[^[:space:]]' out/notes.md; then echo "No release notes: add a CHANGES entry for $V to the .plg" >&2; exit 1; fi
 
       - name: Keep files (dry run)
         if: github.ref_type != 'tag'
@@ -71,6 +72,7 @@ jobs:
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" out/*.txz out/nvr-footage-retention.plg --clobber
+            gh release edit "$TAG" --notes-file out/notes.md
           else
             gh release create "$TAG" out/*.txz out/nvr-footage-retention.plg --title "$TAG" --notes-file out/notes.md
           fi

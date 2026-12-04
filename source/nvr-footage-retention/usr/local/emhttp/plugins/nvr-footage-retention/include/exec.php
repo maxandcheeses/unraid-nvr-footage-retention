@@ -6,6 +6,9 @@
  *                                    oldest and newest recording) and files (size, recording time). PATH '' = the top.
  *                                    Marks what is kept (kept) and folders holding kept items (holds), and lists every
  *                                    kept item with what it holds (keep)
+ *   GET  action=clips&JOB=&PATH=[&SORT=newest]  every video under the folder PATH (in its sub-folders too) from the last
+ *                                    scan, oldest recording first (or newest): path, recording time, size, kept. At most
+ *                                    CLIPS_MAX, the first in that order
  *   POST action=scan                 list the job's folder again (for Browse); deletes nothing
  *   POST action=delete-items         delete PATHS (JSON list of paths relative to the job's folder: files or folders)
  *   POST action=keep-items           OP=add: keep PATHS from every purge; OP=remove: stop keeping them
@@ -17,7 +20,10 @@
  *                                    delivery: NOTIFY_ROUTE=unraid|custom, NOTIFY_ERROR|WARNING|RECOVER|INFO=0-7,
  *                                    PREVIEW_SKIP=1-600 (seconds the player skips back and forward), and
  *                                    PREVIEW_AUTOPLAY=0|1 (clips start playing when opened), PREVIEW_MUTE=0|1 (the
- *                                    player opens muted)
+ *                                    player opens muted), BROWSE_SORT=oldest|newest (the order Browse opens in),
+ *                                    JOB_ORDER (job IDs, comma-separated: the order of the job cards),
+ *                                    GLOBAL_SCHEDULE (cron or disabled) and GLOBAL_NOTIFY (kinds), for jobs set to global,
+ *                                    PREVIEW_KEYS (the player's own shortcuts: action=key;... with each key URI-encoded)
  *   POST action=notify-test          KIND=error|warning|recovery|purge: send a test notification
  *   GET  action=test-format          PATH (a folder under /mnt), FORMAT ("" = any built-in format): which recording
  *                                    times the format reads from the folder's files (deletes nothing)
@@ -31,6 +37,7 @@ const LOG_TAIL  = 200;                // lines of the log in status
 const OUTPUT_TAIL = 60;               // lines of a run's output in status (polled while a job runs)
 const OUTPUT_MAX  = 16 * 1024 * 1024; // bytes action=output returns
 const TREE_MAX  = 5000;               // entries one tree level returns (the rest are counted)
+const CLIPS_MAX = 5000;               // videos a folder's preview plays (the oldest or newest in the folder)
 const DELETE_MAX = 100000;            // paths one delete-items request may list
 
 function fail($msg, $code = 400) { http_response_code($code); echo json_encode(['error' => $msg]); exit; }
@@ -58,6 +65,18 @@ function is_mounted($path) {
         foreach (@file('/proc/mounts', FILE_IGNORE_NEW_LINES) ?: [] as $l) $mounts[explode(' ', $l)[1] ?? ''] = true;
     }
     return isset($mounts[$path]);
+}
+
+/* The saved card order (JOB_ORDER) with a job added at the end, or taken out. Before any order was saved the cards
+ * are in ID order, so that becomes the order the new job is added to. */
+function order_job($j, $add) {
+    $g = read_conf(GLOBAL_CFG, GLOBAL_DEFAULTS);
+    $ids = array_values(array_filter(explode(',', $g['JOB_ORDER']), 'strlen'));
+    if ($add && !$ids) { $ids = job_names(); sort($ids); }
+    $ids = array_values(array_filter($ids, fn($x) => $x !== $j && is_file(JOB_DIR . "/$x.cfg")));
+    if ($add) $ids[] = $j;
+    $g['JOB_ORDER'] = implode(',', $ids);
+    write_conf(GLOBAL_CFG, $g, GLOBAL_DEFAULTS);
 }
 
 function job_names() {
@@ -139,8 +158,12 @@ case 'status':
             'out_lines' => is_file($out) ? count(@file($out) ?: []) : 0,
         ];
     }
+    // In the order the cards were dragged into (JOB_ORDER); jobs not in it follow, by ID.
+    $settings = read_conf(GLOBAL_CFG, GLOBAL_DEFAULTS);
+    $rank = array_flip(array_filter(explode(',', $settings['JOB_ORDER']), 'strlen'));
+    usort($jobs, fn($a, $b) => [$rank[$a['name']] ?? PHP_INT_MAX, $a['name']] <=> [$rank[$b['name']] ?? PHP_INT_MAX, $b['name']]);
     echo json_encode(['jobs' => $jobs, 'log' => tail_lines(LOG, LOG_TAIL), 'now' => time(), 'array' => array_started(),
-                      'settings' => read_conf(GLOBAL_CFG, GLOBAL_DEFAULTS), 'unraid_notify' => unraid_notify(),
+                      'settings' => $settings, 'unraid_notify' => unraid_notify(),
                       'formats' => array_map(function ($id, $f) { return ['id' => $id] + $f; }, array_keys(time_formats()), time_formats())]);
     break;
 
@@ -215,6 +238,39 @@ case 'tree':
                       'bytes' => $total, 'count' => $count, 'scanned' => filemtime($scan), 'keep' => array_values($kinfo)]);
     break;
 
+case 'clips':
+    $j = need_job();
+    $path = trim((string)($_GET['PATH'] ?? ''), '/');
+    if ($path !== '' && !valid_item($path)) fail('invalid path');
+    $scan = RUN_DIR . "/$j.scan";
+    if (!is_file($scan)) { echo json_encode(['needs_scan' => true]); break; }
+    $pre = $path === '' ? '' : "$path/";
+    $plen = strlen($pre);
+    $keep = keep_list($j);
+    $clips = [];
+    $fh = fopen($scan, 'r');
+    $buf = '';
+    while (!feof($fh)) {
+        $buf .= fread($fh, 1 << 20);
+        $recs = explode("\0", $buf);
+        $buf = feof($fh) ? '' : array_pop($recs);
+        foreach ($recs as $r) {
+            if ($r === '') continue;
+            $p = explode("\t", $r, 5);
+            if (count($p) < 5) continue;
+            $rel = $p[4];
+            if ($plen && strncmp($rel, $pre, $plen) !== 0) continue;
+            if (!preg_match('/\.(mp4|m4v|mov|webm|mkv)$/i', $rel) || preg_match('#(^|/)\.#', $rel)) continue;
+            $clips[] = ['path' => $rel, 'key' => (int)$p[0], 'bytes' => (int)$p[2], 'kept' => $keep && kept_by($keep, $rel) !== null];
+        }
+    }
+    fclose($fh);
+    usort($clips, fn($a, $b) => $a['key'] <=> $b['key'] ?: strnatcasecmp($a['path'], $b['path']));
+    if (($_GET['SORT'] ?? '') === 'newest') $clips = array_reverse($clips);
+    $more = max(0, count($clips) - CLIPS_MAX);
+    echo json_encode(['path' => $path, 'clips' => array_slice($clips, 0, CLIPS_MAX), 'more' => $more]);
+    break;
+
 case 'scan':
     $j = need_job();
     $r = script(['scan', $j]);
@@ -245,10 +301,27 @@ case 'keep-items':
 
 case 'save-job':
     $new = ($_POST['NEW'] ?? '') === '1';
-    $j = $_POST['JOB'] ?? '';
-    if (!preg_match(RE_JOB, $j)) fail('Job name: 1-40 lowercase letters, digits, - and _, starting with a letter or digit');
+    $name = trim((string)($_POST['NAME'] ?? ''));
+    $j = (string)($_POST['JOB'] ?? '');
+    if ($new && $j === '') {
+        // A new job's ID (its file name, fixed for good) is made from its name: lowercase letters, digits and -.
+        if ($name === '') fail('Enter a name for the job');
+        $base = substr(trim(preg_replace('/[^a-z0-9]+/', '-', strtolower($name)), '-'), 0, 32);
+        if ($base === '' || !preg_match(RE_JOB, $base)) $base = 'job';
+        $j = $base;
+        for ($n = 2; is_file(JOB_DIR . "/$j.cfg"); $n++) $j = "$base-$n";
+    }
+    if (!preg_match(RE_JOB, $j)) fail('invalid job ID');
     $file = JOB_DIR . "/$j.cfg";
-    if ($new && is_file($file)) fail("A job named $j already exists");
+    if ($new && is_file($file)) fail("A job with the ID $j already exists");
+    // Names are what people tell jobs apart by: no two the same (letter case aside).
+    if ($name !== '') foreach (glob(JOB_DIR . '/*.cfg') ?: [] as $other) {
+        $oid = basename($other, '.cfg');
+        if ($oid === $j) continue;
+        $on = read_conf($other, JOB_DEFAULTS)['NAME'] ?: $oid;
+        if (strcasecmp($on, $name) === 0) fail("Another job is already named $name");
+    }
+    $_POST['NAME'] = $name;
     if (!$new && !is_file($file)) fail('no such job');
     $c = $new ? JOB_DEFAULTS : read_conf($file, JOB_DEFAULTS);
     foreach (JOB_DEFAULTS as $k => $_) if (isset($_POST[$k])) $c[$k] = trim((string)$_POST[$k]);
@@ -261,9 +334,10 @@ case 'save-job':
     $c['FOLDER'] = trim($c['FOLDER'], '/');
     if (($p = job_problem($c)) !== '') fail(ucfirst($p));
     write_conf($file, $c, JOB_DEFAULTS);
+    if ($new) order_job($j, true);   // a new job's card goes at the bottom
     $sched = script(['apply-schedule']);
     $chk = script(['check', $j]);
-    echo json_encode(['ok' => true, 'warning' => $chk['ok'] ? '' : $chk['output'], 'schedule' => $sched['output']]);
+    echo json_encode(['ok' => true, 'job' => $j, 'warning' => $chk['ok'] ? '' : $chk['output'], 'schedule' => $sched['output']]);
     break;
 
 case 'delete-job':
@@ -273,6 +347,7 @@ case 'delete-job':
     @unlink(STATE_DIR . "/$j.state");
     @unlink(KEEP_DIR . "/$j.list");
     foreach (['out', 'mode', 'scan', 'scan.unread', 'plan', 'lock', 'running', 'stuck'] as $x) @unlink(RUN_DIR . "/$j.$x");
+    order_job($j, false);
     script(['apply-schedule']);
     echo json_encode(['ok' => true]);
     break;
@@ -330,7 +405,13 @@ case 'save-settings':
     foreach (['NOTIFY_ERROR', 'NOTIFY_WARNING', 'NOTIFY_RECOVER', 'NOTIFY_INFO'] as $k) if (!preg_match('/^[0-7]$/D', $g[$k])) fail("invalid $k");
     if (!preg_match('/^[1-9][0-9]{0,2}$/D', $g['PREVIEW_SKIP']) || (int)$g['PREVIEW_SKIP'] > 600) fail('invalid skip: 1 to 600 seconds');
     foreach (['PREVIEW_AUTOPLAY', 'PREVIEW_MUTE'] as $k) if (!preg_match('/^[01]$/D', $g[$k])) fail("invalid $k");
+    if (!in_array($g['BROWSE_SORT'], ['oldest', 'newest'], true)) fail('invalid BROWSE_SORT');
+    if (!preg_match(RE_CRON, $g['GLOBAL_SCHEDULE']) || $g['GLOBAL_SCHEDULE'] === 'global') fail('Invalid global schedule \'' . $g['GLOBAL_SCHEDULE'] . '\'');
+    if (!preg_match(RE_NOTIFY, $g['GLOBAL_NOTIFY']) || $g['GLOBAL_NOTIFY'] === 'global') fail('Invalid global notifications');
+    if (strlen($g['JOB_ORDER']) > 4000 || !preg_match('/^([a-z0-9][a-z0-9_-]{0,39}(,[a-z0-9][a-z0-9_-]{0,39})*)?$/D', $g['JOB_ORDER'])) fail('invalid JOB_ORDER');
+    if (strlen($g['PREVIEW_KEYS']) > 1000 || !preg_match('/^([a-z]+=[A-Za-z0-9%._-]+(;[a-z]+=[A-Za-z0-9%._-]+)*)?$/D', $g['PREVIEW_KEYS'])) fail('invalid PREVIEW_KEYS');
     write_conf(GLOBAL_CFG, $g, GLOBAL_DEFAULTS);
+    if (isset($_POST['GLOBAL_SCHEDULE'])) script(['apply-schedule']);   // the global schedule's cron line
     echo json_encode(['ok' => true]);
     break;
 

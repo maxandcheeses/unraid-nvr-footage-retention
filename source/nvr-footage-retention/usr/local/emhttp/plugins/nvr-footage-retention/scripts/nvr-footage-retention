@@ -18,6 +18,8 @@
 #   nvr-footage-retention keep <job> [list | add|remove --from-file FILE]
 #                                        list the files and folders kept from purges, or keep (add) or stop keeping
 #                                        (remove) those listed in FILE (NUL-separated paths relative to the folder)
+#   nvr-footage-retention run-global         run every enabled job on the global schedule, one after another
+#                                        (what the global schedule runs; one job failing doesn't stop the rest)
 #   nvr-footage-retention apply-schedule     rewrite the cron file from all jobs and reload cron
 #   nvr-footage-retention notify-test error|warning|recovery|purge
 #                                        send a test notification the way that kind is delivered
@@ -44,16 +46,16 @@ LOG_MAX_LINES=2000
 SHOW_FILES=50                   # preview lists this many files (all with --all)
 MIN_FILE_AGE=900                # seconds: a file modified more recently than this is never deleted (still being written)
 STUCK_MINUTES=120              # a check still running after this long is reported (once) as stuck
-EMPTY_DIR_MINUTES=60            # empty folders are removed once untouched this long (the NVR may have just made one)
 VAR_INI=${FOOTAGE_RETENTION_VAR_INI:-/var/local/emhttp/var.ini}   # Unraid's array state (mdState)
 GB=${FOOTAGE_RETENTION_GB_BYTES:-1000000000}   # limits are in decimal GB, as Unraid shows sizes (tests shrink it)
 
 # Every setting a config file may hold. Only these names are read; the files are parsed, never sourced.
-JOB_KEYS="ENABLED DISK FOLDER SIZE_LIMIT_GB FREE_MIN FREE_UNIT MAX_AGE_DAYS KEEP_DAYS HEADROOM_PCT AGE_FROM TIME_FORMAT UNREAD_NOTIFY MATCH REMOVE_EMPTY SCHEDULE JOB_NOTIFY"
+JOB_KEYS="NAME ENABLED DISK FOLDER SIZE_LIMIT_GB FREE_MIN FREE_UNIT MAX_AGE_DAYS KEEP_DAYS HEADROOM_PCT AGE_FROM TIME_FORMAT UNREAD_NOTIFY MATCH REMOVE_EMPTY EMPTY_HOURS SCHEDULE JOB_NOTIFY"
 STATE_KEYS="LAST_RUN LAST_RESULT LAST_SUMMARY LAST_PURGE LAST_PURGE_SUMMARY STAT_TIME STAT_BYTES STAT_FILES STAT_OLDEST STAT_NEWEST STAT_RATE STAT_UNREAD LAST_UNREAD"
 
 # Generic defaults only - nothing site-specific.
 job_defaults() {
+  NAME=""                      # the name shown for the job (page, log, notifications); "" = its ID (the file name)
   ENABLED=yes DISK="" FOLDER=""
   SIZE_LIMIT_GB=0              # purge when the folder holds more than this many GB; 0 = no size limit
   FREE_MIN=0 FREE_UNIT=pct     # purge when the disk has less free than this (pct = % of the disk, gb = GB); 0 = off
@@ -68,9 +70,10 @@ job_defaults() {
                                # (it falls back to a folder date or the modified time): notify as error | info | none
   MATCH=""                     # only delete files whose name matches one of these wildcards, separated by ";"; "" = all
   REMOVE_EMPTY=yes             # remove folders left empty
-  SCHEDULE="*/15 * * * *"      # cron expression, or disabled
-  JOB_NOTIFY=error,warning     # which kinds the job sends: a list of error,warning,recovery,purge, or none
-                               # (the older errors|warnings|all values still work)
+  EMPTY_HOURS=1                # ... once they have been empty (untouched) this many hours (the NVR may have just made one)
+  SCHEDULE="*/15 * * * *"      # cron expression, disabled, or global (run with the others by GLOBAL_SCHEDULE)
+  JOB_NOTIFY=error,warning     # which kinds the job sends: a list of error,warning,recovery,purge, none, or
+                               # global (GLOBAL_NOTIFY's) (the older errors|warnings|all values still work)
 }
 state_defaults() {
   LAST_RUN="" LAST_RESULT="" LAST_SUMMARY="" LAST_PURGE="" LAST_PURGE_SUMMARY=""
@@ -79,7 +82,7 @@ state_defaults() {
   LAST_UNREAD=""   # the same, at the last run: the unreadable-names notice goes out when it changes from 0 (run only)
 }
 
-JOB=""
+JOB="" LABEL=""   # the job's ID, and the name it is shown by (load_job)
 DIR=""          # the job's folder, symlinks resolved (resolve_dir)
 
 # ---------------------------------------------------------------- logging, notifications
@@ -95,7 +98,7 @@ logs() {  # level (error|warning|purge|info): whether LOG_LEVEL logs it
 logq() {  # level message: syslog + the plugin's own log file (if LOG_LEVEL logs that level), no stdout
   logs "$1" || return 0
   shift
-  local msg="${JOB:+[$JOB] }$*"
+  local msg="${JOB:+[${LABEL:-$JOB}] }$*"
   logger -t "$PLUGIN" -- "$msg" 2>/dev/null || true
   { mkdir -p "$(dirname "$LOG_FILE")"
     printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$msg" >> "$LOG_FILE"
@@ -111,8 +114,10 @@ notify() {  # alert|warning|cleared|normal subject description - sent if the job
   # is left to meet; cleared = recovery (back within limits); normal = purge.
   local kind want
   case $1 in alert) kind=error ;; warning) kind=warning ;; cleared) kind=recovery ;; *) kind=purge ;; esac
-  case ${JOB_NOTIFY:-error,warning} in
-    errors) want=error ;; warnings) want=error,warning ;; all) want=error,warning,recovery,purge ;; *) want=$JOB_NOTIFY ;;
+  local jn=${JOB_NOTIFY:-error,warning}
+  [ "$jn" != global ] || jn=$GLOBAL_NOTIFY   # the job uses the global notifications
+  case $jn in
+    errors) want=error ;; warnings) want=error,warning ;; all) want=error,warning,recovery,purge ;; *) want=$jn ;;
   esac
   [[ ,$want, == *",$kind,"* ]] || return 0
   deliver "$@"
@@ -171,10 +176,10 @@ valid_disk() {    # an array disk or pool as mounted under /mnt, or user (/mnt/u
   [ "$1" = user ] || { [[ $1 =~ ^[A-Za-z0-9_-]+$ ]] && [[ ! $1 =~ ^(user0|disks|remotes|addons|rootshare)$ ]]; }
 }
 valid_rel()   { [[ $1 =~ ^${NAME_PART}(/${NAME_PART})*$ ]]; }   # no leading /, no . or .. parts
-valid_cron()  { [ "$1" = disabled ] || [[ $1 =~ ^[0-9*/,-]+([[:space:]]+[0-9*/,-]+){4}$ ]]; }
+valid_cron()  { [ "$1" = disabled ] || [ "$1" = global ] || [[ $1 =~ ^[0-9*/,-]+([[:space:]]+[0-9*/,-]+){4}$ ]]; }
 MATCH_RE='^[][A-Za-z0-9._*? ()+,@-]*(;[][A-Za-z0-9._*? ()+,@-]*)*$'   # file name wildcards, ";" between
 valid_match() { [[ $1 =~ $MATCH_RE ]]; }
-NOTIFY_RE='^(none|errors|warnings|all|(error|warning|recovery|purge)(,(error|warning|recovery|purge))*)$'
+NOTIFY_RE='^(none|global|errors|warnings|all|(error|warning|recovery|purge)(,(error|warning|recovery|purge))*)$'
 valid_notify() { [[ $1 =~ $NOTIFY_RE ]]; }
 # A recording time format: literal text and {tokens}; needs {YYYY}, {M} or {MM}, and {D} or {DD}; "" = built in.
 TIME_FORMAT_RE='^([][A-Za-z0-9 ._,:/@()+=#-]|\{(YYYY|MM|M|DD|D|hh|h|mm|ss|ap|\*)\})*$'
@@ -182,6 +187,12 @@ valid_time_format() {
   [ -z "$1" ] && return 0
   [ ${#1} -le 120 ] && [[ $1 =~ $TIME_FORMAT_RE ]] && [[ $1 == *'{YYYY}'* ]] &&
     { [[ $1 == *'{M}'* ]] || [[ $1 == *'{MM}'* ]]; } && { [[ $1 == *'{D}'* ]] || [[ $1 == *'{DD}'* ]]; }
+}
+# A job's display name (NAME): any text up to 80 bytes, without control characters, " \ ` $ or spaces at either
+# end; "" = the job's ID. The ID (the file name) never changes; the name can.
+valid_label() {
+  local LC_ALL=C v=$1
+  [ ${#v} -le 80 ] && [[ $v != *[[:cntrl:]]* ]] && [[ $v != *[\"\\\`\$]* ]] && [[ $v != " "* ]] && [[ $v != *" " ]]
 }
 valid_int()   { [[ $1 =~ ^[0-9]{1,7}$ ]]; }
 
@@ -209,11 +220,12 @@ format_pattern() {  # id: prints the format a job's TIME_FORMAT names; fails if 
 }
 
 job_problem() {  # prints what is wrong with the loaded job, or nothing
+  valid_label "$NAME"          || { echo "invalid name: at most 80 characters, without quotes, backslashes, \` or \$, and no spaces at either end"; return 0; }
   valid_disk "$DISK"           || { echo "invalid disk or pool '$DISK'"; return 0; }
   valid_rel "$FOLDER"          || { echo "invalid folder '$FOLDER'"; return 0; }
   [[ $ENABLED =~ ^(yes|no)$ ]] || { echo "invalid enabled value '$ENABLED'"; return 0; }
   local k
-  for k in SIZE_LIMIT_GB FREE_MIN MAX_AGE_DAYS KEEP_DAYS HEADROOM_PCT; do
+  for k in SIZE_LIMIT_GB FREE_MIN MAX_AGE_DAYS KEEP_DAYS HEADROOM_PCT EMPTY_HOURS; do
     valid_int "${!k}" || { echo "invalid $k '${!k}'"; return 0; }
   done
   [[ $FREE_UNIT =~ ^(pct|gb)$ ]]  || { echo "invalid free space unit '$FREE_UNIT'"; return 0; }
@@ -248,7 +260,10 @@ job_names() {
 # in NOTIFY_ERROR, NOTIFY_WARNING, NOTIFY_RECOVER and NOTIFY_INFO (Unraid's bits: 1 browser, 2 email, 4 agents such
 # (Unraid's notification agents: chat and push services); 0 = not sent). Email goes to Unraid's own recipients.
 NOTIFY_ROUTE=unraid NOTIFY_ERROR=7 NOTIFY_WARNING=7 NOTIFY_RECOVER=7 NOTIFY_INFO=1
-GLOBAL_KEYS="LOG_LEVEL NOTIFY_ROUTE NOTIFY_ERROR NOTIFY_WARNING NOTIFY_RECOVER NOTIFY_INFO"
+# The global schedule and notifications, for jobs set to use them (SCHEDULE=global, JOB_NOTIFY=global): one cron
+# line runs all those jobs (run-global).
+GLOBAL_SCHEDULE="*/15 * * * *" GLOBAL_NOTIFY=error,warning
+GLOBAL_KEYS="LOG_LEVEL NOTIFY_ROUTE NOTIFY_ERROR NOTIFY_WARNING NOTIFY_RECOVER NOTIFY_INFO GLOBAL_SCHEDULE GLOBAL_NOTIFY"
 parse_conf "$GLOBAL_CFG" "$GLOBAL_KEYS"
 [[ $LOG_LEVEL =~ ^(errors|warnings|purges|all)$ ]] || LOG_LEVEL=purges
 [[ $NOTIFY_ROUTE =~ ^(unraid|custom)$ ]] || NOTIFY_ROUTE=unraid
@@ -256,6 +271,8 @@ parse_conf "$GLOBAL_CFG" "$GLOBAL_KEYS"
 [[ $NOTIFY_WARNING =~ ^[0-7]$ ]] || NOTIFY_WARNING=7
 [[ $NOTIFY_RECOVER =~ ^[0-7]$ ]] || NOTIFY_RECOVER=7
 [[ $NOTIFY_INFO =~ ^[0-7]$ ]] || NOTIFY_INFO=1
+{ valid_cron "$GLOBAL_SCHEDULE" && [ "$GLOBAL_SCHEDULE" != global ]; } || GLOBAL_SCHEDULE="*/15 * * * *"
+{ valid_notify "$GLOBAL_NOTIFY" && [ "$GLOBAL_NOTIFY" != global ]; } || GLOBAL_NOTIFY=error,warning
 
 load_job() {  # job: loads its settings (fails if it doesn't exist or the name is invalid)
   valid_job_name "$1" || { echo "invalid job name '$1'" >&2; return 1; }
@@ -263,6 +280,7 @@ load_job() {  # job: loads its settings (fails if it doesn't exist or the name i
   JOB=$1
   job_defaults
   parse_conf "$JOB_DIR/$1.cfg" "$JOB_KEYS"
+  LABEL=${NAME:-$JOB}   # what people see: the job's name, or its ID
 }
 
 load_state() { state_defaults; parse_conf "$STATE_DIR/$JOB.state" "$STATE_KEYS"; }
@@ -550,7 +568,7 @@ on_run_exit() {
   LAST_RESULT=failed LAST_SUMMARY="the check stopped unexpectedly: $why"
   save_state 2>/dev/null || true
   logq error "error: $LAST_SUMMARY"
-  [ "$RUN_PREV" = failed ] || notify alert "NVR Footage Retention: $JOB failed" "$LAST_SUMMARY"
+  [ "$RUN_PREV" = failed ] || notify alert "NVR Footage Retention: $LABEL failed" "$LAST_SUMMARY"
 }
 
 cmd_run() {
@@ -569,7 +587,7 @@ cmd_run() {
     if [[ $started =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - started )) -ge $((STUCK_MINUTES * 60)) ] && [ ! -e "$RUN_DIR/$JOB.stuck" ]; then
       : > "$RUN_DIR/$JOB.stuck"
       logq error "error: the check started $(day "$started") is still running; it may be stuck"
-      notify alert "NVR Footage Retention: $JOB's check is stuck" "The check started $(day "$started") is still running. Later checks are skipped until it ends."
+      notify alert "NVR Footage Retention: $LABEL's check is stuck" "The check started $(day "$started") is still running. Later checks are skipped until it ends."
     else
       logq info "skipped: the previous check is still running"
     fi
@@ -593,7 +611,7 @@ cmd_run() {
     save_state
     log error "error: $PREP_ERR"
     # Alert once when it starts failing, not on every check while it stays broken.
-    [ "$prev" = failed ] || notify alert "NVR Footage Retention: $JOB failed" "$PREP_ERR"
+    [ "$prev" = failed ] || notify alert "NVR Footage Retention: $LABEL failed" "$PREP_ERR"
     RUN_DONE=1
     exit 1
   fi
@@ -612,15 +630,16 @@ cmd_run() {
     done < "$RUN_DIR/$JOB.plan"
   fi
   if [ "$REMOVE_EMPTY" = yes ]; then
+    local empty_min=$((EMPTY_HOURS * 60))
     if [ ${#KEPT[@]} -eq 0 ]; then
-      find "$DIR" -mount -mindepth 1 -depth -type d -empty -mmin +"$EMPTY_DIR_MINUTES" -delete 2>/dev/null || true
+      find "$DIR" -mount -mindepth 1 -depth -type d -empty -mmin +"$empty_min" -delete 2>/dev/null || true
     else
       # A kept folder stays even when empty. Deepest first, so a folder emptied here can go too (rmdir only removes
       # empty ones; a folder holding something kept is never empty).
       local d
       while IFS= read -r -d '' d; do
         is_kept "$d" || rmdir -- "$DIR/$d" 2>/dev/null || true
-      done < <(find "$DIR" -mount -mindepth 1 -depth -type d -empty -mmin +"$EMPTY_DIR_MINUTES" -printf '%P\0' 2>/dev/null || true)
+      done < <(find "$DIR" -mount -mindepth 1 -depth -type d -empty -mmin +"$empty_min" -printf '%P\0' 2>/dev/null || true)
     fi
   fi
   # Stats after the purge: what was deleted no longer counts.
@@ -655,12 +674,12 @@ cmd_run() {
   esac
   unread_notice "$prev_unread"
   if [ "$LAST_RESULT" = failed ]; then
-    [ "$prev" = failed ] || notify alert "NVR Footage Retention: $JOB couldn't delete footage" "$summary"
+    [ "$prev" = failed ] || notify alert "NVR Footage Retention: $LABEL couldn't delete footage" "$summary"
   elif [ "$LAST_RESULT" = short ]; then
-    [ "$prev" = short ] || notify warning "NVR Footage Retention: $JOB is over its limits" "$summary"
+    [ "$prev" = short ] || notify warning "NVR Footage Retention: $LABEL is over its limits" "$summary"
   else
-    if [ "$prev" = short ] || [ "$prev" = failed ]; then notify cleared "NVR Footage Retention: $JOB is within its limits again" "$summary"
-    elif [ "$deleted" -gt 0 ]; then notify normal "NVR Footage Retention: $JOB purged old footage" "$summary"; fi
+    if [ "$prev" = short ] || [ "$prev" = failed ]; then notify cleared "NVR Footage Retention: $LABEL is within its limits again" "$summary"
+    elif [ "$deleted" -gt 0 ]; then notify normal "NVR Footage Retention: $LABEL purged old footage" "$summary"; fi
   fi
 }
 
@@ -679,8 +698,8 @@ unread_notice() {  # the count at the previous run
   fmt=$(format_pattern "$TIME_FORMAT" 2>/dev/null || true)
   local msg="$n file(s) have names the time format $TIME_FORMAT${fmt:+ ($fmt)} can't read, so their recording time is taken from a date in their folders or their modified time${ex:+, for example: $ex}"
   case $UNREAD_NOTIFY in
-    error) logq error "error: $msg"; deliver alert "NVR Footage Retention: $JOB has names it can't read" "$msg" ;;
-    info)  logq info "$msg"; deliver normal "NVR Footage Retention: $JOB has names it can't read" "$msg" ;;
+    error) logq error "error: $msg"; deliver alert "NVR Footage Retention: $LABEL has names it can't read" "$msg" ;;
+    info)  logq info "$msg"; deliver normal "NVR Footage Retention: $LABEL has names it can't read" "$msg" ;;
     *)     logq info "$msg" ;;
   esac
 }
@@ -873,7 +892,7 @@ cmd_keep() {
 cmd_status() {
   load_job "$1" || exit 1
   load_state
-  echo "Job:         $JOB ($([ "$ENABLED" = yes ] && echo enabled || echo disabled))"
+  echo "Job:         $LABEL$([ "$LABEL" = "$JOB" ] || echo " (ID $JOB)") ($([ "$ENABLED" = yes ] && echo enabled || echo disabled))"
   echo "Folder:      /mnt/$DISK/$FOLDER"
   echo "Limits:      $(limits_text)"
   echo "Always keep: the last $KEEP_DAYS day(s); purges go $HEADROOM_PCT% below a limit"
@@ -904,25 +923,48 @@ cmd_list() {
   local j
   for j in $(job_names); do
     ( load_job "$j" && load_state
-      printf '%-20s %-3s /mnt/%s/%s  [%s]  %s %s\n' "$j" "$ENABLED" "$DISK" "$FOLDER" "$SCHEDULE" "${LAST_RESULT:-never}" "$(day "$LAST_RUN")"
+      printf '%-20s %-3s /mnt/%s/%s  [%s]  %s %s%s\n' "$j" "$ENABLED" "$DISK" "$FOLDER" "$SCHEDULE" "${LAST_RESULT:-never}" "$(day "$LAST_RUN")" \
+        "$([ -z "$NAME" ] || [ "$NAME" = "$j" ] || echo "  \"$NAME\"")"
     ) || true
   done
 }
 
-cmd_apply_schedule() {
-  local j lines=""
+# The global schedule: every enabled job set to it, one after another, each as its own process (its own lock, traps
+# and exit), so a job that fails, is broken or is already running never stops the rest. Rounds don't overlap.
+cmd_run_global() {
+  mkdir -p "$RUN_DIR"
+  exec 8>"$RUN_DIR/global.lock"
+  if ! flock -n 8; then logq info "global schedule: skipped, the previous round is still running"; echo "skipped: the previous round is still running"; return 0; fi
+  local j n=0 failed=()
   for j in $(job_names); do
-    lines+=$( ( load_job "$j" || exit 0
-      if [ "$ENABLED" != yes ] || [ "$SCHEDULE" = disabled ] || [ -n "$(job_problem)" ]; then exit 0; fi
+    ( load_job "$j" && [ "$ENABLED" = yes ] && [ "$SCHEDULE" = global ] ) >/dev/null 2>&1 || continue
+    n=$((n + 1))
+    "$SELF" run "$j" >/dev/null 2>&1 8>&- < /dev/null || failed+=("$j")
+  done
+  echo "global schedule: ran $n job(s)$([ ${#failed[@]} -eq 0 ] || echo ", not ok: ${failed[*]}")"
+  return 0
+}
+
+cmd_apply_schedule() {
+  local j l lines="" global=""
+  for j in $(job_names); do
+    # Each job in its own subshell: one whose settings are broken can't stop the others being scheduled.
+    l=$( ( load_job "$j" || exit 0
+      [ "$ENABLED" = yes ] || exit 0
+      if [ "$SCHEDULE" = global ]; then echo global; exit 0; fi   # run by the global schedule's line, errors or not
+      if [ "$SCHEDULE" = disabled ] || [ -n "$(job_problem)" ]; then exit 0; fi
       printf '%s %s run %s >/dev/null 2>&1\n' "$SCHEDULE" "$SELF" "$j"
     ) 2>/dev/null || true )
-    lines+=$'\n'
+    if [ "$l" = global ]; then global=1; else lines+=$l$'\n'; fi
   done
+  if [ -n "$global" ] && [ "$GLOBAL_SCHEDULE" != disabled ]; then
+    lines=$(printf '%s %s run-global >/dev/null 2>&1' "$GLOBAL_SCHEDULE" "$SELF")$'\n'$lines
+  fi
   lines=$(grep -v '^$' <<<"$lines" || true)
   mkdir -p "$CFG_DIR"
   if [ -n "$lines" ]; then
     printf '# Generated %s schedule:\n%s\n\n' "$PLUGIN" "$lines" > "$CRON_FILE"
-    echo "scheduled $(grep -c '' <<<"$lines") job(s)"
+    echo "scheduled $(grep -c '' <<<"$lines") line(s)${global:+ (one is the global schedule)}"
   else
     rm -f "$CRON_FILE"; echo "nothing scheduled"
   fi
@@ -989,7 +1031,8 @@ case "${1:-}" in
   delete)         need_job "${2:-}" delete;  cmd_delete "$2" "${3:-}" "${4:-}" ;;
   keep)           need_job "${2:-}" keep;    cmd_keep "$2" "${3:-}" "${4:-}" "${5:-}" ;;
   apply-schedule) cmd_apply_schedule ;;
+  run-global)     cmd_run_global ;;
   notify-test)    cmd_notify_test "${2:-}" ;;
   test-format)    cmd_test_format "${2:-}" "${3:-}" ;;
-  *) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

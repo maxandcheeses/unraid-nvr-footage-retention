@@ -3,6 +3,8 @@
 Guidance for AI coding agents working in this repo, `unraid-nvr-footage-retention`: **NVR Footage Retention**
 (plugin name `nvr-footage-retention`), an Unraid plugin that keeps the folder an NVR backs up to within limits (folder
 size, free space on its disk, maximum age) by deleting the oldest recordings first, except what is marked Keep.
+It is published as an **Unraid Community Applications (CA) app**: users install and update it from the Apps tab, so
+every change ships to people's servers through the listing (see [Community Applications](#community-applications)).
 See `README.md` for what it does for users. The plugin name is in every path on the server (config, state, logs)
 and in the package name. It was `footage-retention` until 2026-12-03: `scripts/migrate`, run by the .plg on install,
 moves that name's settings over and removes the old plugin. The page and display name changed with it, from
@@ -110,6 +112,22 @@ folders older than `EMPTY_DIR_MINUTES`, write the state file and notify.
 ### Nothing site-specific is hardcoded
 No disk, pool, share or path names in code, defaults, examples or CHANGES. Disks come from what is mounted under `/mnt`.
 
+### Job IDs and names
+A job's ID (`JOB`: lowercase letters, digits, `-`, `_`) is its file name in `jobs/`, `state/`, `keep/` and
+`/var/run/nvr-footage-retention/`, its schedule line and its command-line argument, so it never changes after the
+job is created (exec.php's save-job makes a new job's ID from its name, unique with `-2`, `-3`). `NAME` is the job's
+display name, editable at any time: the page, the log lines (`[name]`) and the notification subjects show it (the
+script's `LABEL`, falling back to the ID when `NAME` is empty, as for jobs made before names existed). Show
+people the name, and use the ID for files, API calls (`JOB=`) and the command line.
+
+### Global schedule and notifications
+`SCHEDULE=global` and `JOB_NOTIFY=global` make a job use `GLOBAL_SCHEDULE` / `GLOBAL_NOTIFY` from the global
+settings (new jobs from the page default to both). `apply-schedule` writes one `run-global` cron line when any enabled
+job is on the global schedule, and none of their own; `run-global` runs each such job as a separate `run` process
+(so one failing, broken or locked job can't stop the round) under `global.lock`, so rounds never overlap. Global jobs
+with invalid settings are still run, so their error is recorded and notified. Saving `GLOBAL_SCHEDULE` from the page
+re-runs `apply-schedule`.
+
 ### Adding a job setting means touching all of these
 1. `JOB_KEYS`, `job_defaults` and `job_problem` in `scripts/nvr-footage-retention`.
 2. `JOB_DEFAULTS` in `include/exec.php` and `job_problem` in `include/validate.php`.
@@ -119,7 +137,7 @@ No disk, pool, share or path names in code, defaults, examples or CHANGES. Disks
 ### Config file format
 `KEY="value"`, one per line. Both the script (`parse_conf`) and PHP (`read_conf`) **parse** it with the same
 regex, accepting only known keys. Never `source`/`.` it, and never `eval` it. Values must not contain `"` or
-newlines (both writers reject them). The validators (job name, disk, folder, cron, file patterns, integers)
+newlines (both writers reject them). The validators (job ID, job name, disk, folder, cron, file patterns, integers)
 must stay identical in the script and `validate.php`: `tests/parity.sh` checks it; add cases there when you
 change one. PHP patterns that check a whole value end in `$/D`.
 
@@ -127,6 +145,15 @@ change one. PHP patterns that check a whole value end in `$/D`.
 - Any request that changes something must be a POST carrying `csrf_token` (`$var['csrf_token']`, injected into the page).
 - Keep all CSS scoped under `#nvr-footage-retention`, and JS inside the page's IIFE.
 - The page has `Markdown="false"`. Icon is `video-camera` in both the page and the .plg.
+
+### Styling: the Unraid plugin style guide
+The page's look and behaviour (layout, cards, form fields, settings sections with Apply/Reset, the attached editor,
+menus, dialogs, tooltips, status, drag-to-reorder) follow the
+[Unraid plugin style guide](https://github.com/maxandcheeses/unraid-style-guide), which was written from this
+plugin. Read it before changing the page's styling, and keep the page consistent with it. Its kit uses `#my-plugin`
+and `mp-` where this page uses `#nvr-footage-retention` and `fr-`. When work here produces a reusable pattern, fixes a
+bug in something the guide also has, or teaches a fact about Unraid's webGUI, update the guide too, following its
+AGENTS.md (generic, nothing from this plugin or anyone's server).
 
 ### The .plg must stay valid XML
 `build.sh` checks this. Never write a literal `<` or `&` in CHANGES text.
@@ -164,9 +191,34 @@ scp nvr-footage-retention.plg root@<unraid>:/tmp/ && ssh root@<unraid> plugin in
 
 Safe on real data: `list`, `status`, `check`, `preview` (deletes nothing). `run` deletes: ask first.
 
+## Community Applications
+
+This plugin is an Unraid Community Applications app. CA reads this repo as a template repository: `ca_profile.xml`
+(the author profile) and `plugins/nvr-footage-retention.xml` (the listing: name, overview, category, icon,
+screenshots, support link). Users install from the Apps tab, which fetches the `.plg` from its `pluginURL` (the raw
+file on `main`); Unraid then offers updates whenever `main`'s `.plg` has a newer `version`. So:
+
+- Whatever is on `main` in the `.plg` is live for every user: never push a `.plg` whose `version`, `pkgURL` or
+  `pkgMD5` points at a release that doesn't exist yet. Push the version bump with its tag, and let the Release
+  workflow set `pkgMD5`; a local build's MD5 must never be committed.
+- Keep `pluginURL` in the `.plg`, `<PluginURL>` in the listing and the file names as they are: changing them breaks
+  installs and updates for existing users.
+- The listing's text, icon and screenshots are user-facing: update them when what they describe changes
+  (screenshots use demo data only, never a user's own). Keep `<MinVer>` true to the oldest Unraid it works on.
+- The `support` attribute on the `.plg` and `<Support>` in the listing must point to the same place (now the GitHub
+  issues; a forum thread if one is made).
+- CA's moderators review plugins: keep the plugin within the CA rules (no telemetry, nothing downloaded at run
+  time, nothing outside its own paths changed).
+
 ## Git and releases
 
 Dated versions (`YYYY.MM.DD`, then `.1`, `.2`). Follow `.claude/agents/release-manager.md`. Keep `version`
-in the `.plg` and `VERSION` in `build.sh` in step; every bump needs a CHANGES entry. Never force-push or
-rewrite tags. CI (`ci.yml`) runs `tests/run.sh` and the build; `release.yml` builds the release `.txz` on a
-`v*` tag, sets `pkgMD5` on `main` and publishes the GitHub Release.
+in the `.plg` and `VERSION` in `build.sh` in step. Never force-push or rewrite tags. CI (`ci.yml`) runs
+`tests/run.sh` and the build; `release.yml` builds the release `.txz` on a `v*` tag, sets `pkgMD5` on `main` and
+publishes the GitHub Release.
+
+**Every release has release notes.** Write them as the new version's entry at the top of `<CHANGES>` in the `.plg`
+(`###<version>`, then bullets): what changed for users since the last release (from `git log <last-tag>..HEAD`),
+in plain words, no literal angle brackets. That one entry is the release notes everywhere: Unraid shows it on the
+Plugins page and in the update dialog, and `release.yml` publishes it as the GitHub Release's notes. After the
+workflow runs, check the release has them (`gh release view v<version>`).

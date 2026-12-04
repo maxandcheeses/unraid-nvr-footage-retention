@@ -37,22 +37,22 @@ away and seldom needs changing.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Job name | (none) | Lowercase letters, digits, `-` and `_`. Fixed once created. |
-| Enabled | Yes | No pauses the job: the schedule doesn't run it. Check now and Preview still work. |
+| Job name | (none) | Any text (up to 80 characters, no quotes); change it whenever you like. A new job also gets an ID made from its name (for example `front-cameras`), which never changes: it names the job's files and is what the [command line](#command-line) takes. Hover a job's name on its card to see it. |
+| Enabled | Yes | No pauses the job: the schedule doesn't run it. Run and Preview still work. |
 | Folder | (none) | The folder the recordings are written to, `/mnt/<disk or pool>/<folder>`: click the box to browse, or type the path. Free space is measured on that disk or pool. A `/mnt/user/<share>/...` path works too. UniFi Protect makes a folder named `UniFi` inside the share it backs up to (with a `UniFi-Protect_YYYY-MM-DD` folder per day in it): choose that `UniFi` folder. |
 | **Limits** | | Tick one or more. When any is reached, the oldest footage is deleted until none is. |
 | Folder size | off | The most the folder may hold, in GB or TB (decimal, as Unraid shows sizes). Everything in the folder counts. |
 | Free space on the disk | off | At least this much free, as a % of the disk or in GB. Useful when other things share the disk. |
 | Maximum age | off | Footage older than this many days is deleted, even when there is room. |
 | Always keep the last | 1 day | Footage recorded this recently is never deleted, whatever the limits say. If a limit still can't be met, that's a warning instead. 0 = no protection. |
-| Check | Every 15 minutes | How often the limits are checked: a preset, a cron expression, or never (Check now only). A check that finds nothing to delete only lists the folder. |
-| Notifications | Errors, Warnings | Which kinds the job sends: Errors, Warnings, Back to normal, Purges (any or none). See [Notifications](#notifications). |
+| Check | Global schedule | How often the limits are checked: the [global schedule](#global-schedule), a preset, a cron expression, or never (Run only). A check that finds nothing to delete only lists the folder. |
+| Notifications | Use the global notifications | Which kinds the job sends: the global ones, or its own choice of Errors, Warnings, Back to normal, Purges (any or none). See [Notifications](#notifications). |
 | *Advanced:* Headroom | 5% | Once a size or free-space limit is reached, delete until this far past it (5% below an 800 GB limit is 760 GB), so a purge isn't needed at every check. |
 | *Advanced:* Recording time from | The file name | See [Which footage is oldest](#which-footage-is-oldest). |
 | *Advanced:* Time format in names | UniFi Protect | How the recording time is written in this NVR's names: a built-in format or one of your own (see below). |
 | *Advanced:* Names it can't read | Notify as an error | When a check finds footage (files matching the patterns, hidden ones aside) whose name the time format can't read: notify as an error, as information, or not. The job still runs, ordering those files by a date in their folders, else their modified time. Sent once when it starts, whatever *Notifications* says; the card shows the count. |
 | *Advanced:* Only delete files matching | (all files) | Wildcards matched against file names, one per line, e.g. `*.mp4`. Other files are never deleted, but still count towards the folder size. |
-| *Advanced:* Empty folders | Removed | Folders left empty are removed once they have been empty for an hour. The watched folder itself is always kept. |
+| *Advanced:* Empty folders | Removed after 1 hour | Folders left empty are removed once they have been empty for this many hours (0 = at the next check), since the NVR may have just made one. The watched folder itself is always kept. |
 
 ## Which footage is oldest
 
@@ -102,7 +102,7 @@ from a name more than a day in the future is treated as a misread, and the modif
 - Footage from the last **Always keep the last** days is never deleted.
 - Files and folders marked **Keep** in Browse are never deleted, by a purge or by hand (see [Browse](#browse-and-preview)).
 - A missing folder or unmounted disk fails the check and deletes nothing.
-- **Preview** shows the folder's usage, which limits are reached and every file a check would delete now,
+- **Preview run** (in a job's ⋮ menu, with Edit, Duplicate and Delete) shows the folder's usage, which limits are reached and every file a check would delete now,
   without deleting anything.
 
 ## Log
@@ -121,7 +121,20 @@ It keeps the last 2,000 lines; **Clear log** empties it (the system log is untou
 
 **Footage preview** on the main page sets, for all jobs, how far the player's back and forward buttons skip (default 5
 seconds) and whether a clip starts playing when it opens (default on; off, it opens paused on its first frame, though
-automatic play still plays the next clip when one ends), and whether the player opens muted (default yes).
+automatic play still plays the next clip when one ends), and whether the player opens muted (default yes). Its
+**Keyboard shortcuts** line opens a grid of the player's keys: click one and press the new key (a key already in use
+moves to the other action), or **Use the defaults**. Esc always closes the player.
+
+Each section under Settings (Notifications, Browse, Footage preview, Recording time formats, Log) has its own
+**Apply** and **Reset**: a change takes effect only when you click Apply, and Reset puts back what is saved.
+
+## Global schedule
+
+**Global schedule** under Settings sets one schedule (every 15 minutes unless changed, or never) and one choice of
+notification kinds (errors and warnings unless changed) that jobs can use instead of their own: new jobs use both.
+A single cron line checks every enabled job on the global schedule, one after another. Each job runs on its own, so
+one that fails, has broken settings or is still running from before doesn't stop the others (its own error is
+reported as usual). A round that is still going when the next one is due is skipped.
 
 ## Notifications
 
@@ -142,12 +155,12 @@ not at every check while it lasts.
   sends that importance (errors are Unraid alerts, warnings warnings, back to normal and purges notices). The grid
   shows what that is, read-only.
 - **Choose here**: tick, for errors, warnings, back to normal (a problem has cleared) and purges, which of **Browser** (the webGUI pop-up),
-  **Email** and **Apps & services** (Unraid's notification agents: whichever chat and push services you've enabled
+  **Email** and **Agents** (Unraid's notification agents: whichever chat and push services you've enabled
   there) get them. Untick all three and
   that kind isn't sent at all. Email goes to the recipients set in Unraid.
 - **Test** sends a test notification of that kind the way it will be delivered (unsaved changes are applied first).
 
-Email and the apps and services themselves (the mail server, webhooks, tokens) are set up in Unraid's
+Email and the agents themselves (the mail server, webhooks, tokens) are set up in Unraid's
 Settings -> Notifications.
 
 Checks only run while the array is started; while it's stopped they're skipped without an error (the log
@@ -164,6 +177,12 @@ Each job's card shows:
 - **Last check** and **Last purge**: when, the result and what was deleted.
 
 Footage statistics are updated by each check and each Preview. Free space is live.
+
+**Duplicate** in a job's ⋮ menu opens Add job with that job's settings filled in, except its name and folder,
+which the new job needs its own of (kept items aren't copied either).
+
+Drag a card by its ☰ handle to change the order of the jobs (or focus the handle and press Up or Down); the order is
+saved, and new jobs go at the bottom. Reordering is off while a job is being edited.
 
 ## Browse and preview
 
@@ -193,7 +212,8 @@ Footage statistics are updated by each check and each Preview. Free space is liv
   Kept footage still counts towards the folder size: if a limit can only be met by deleting it, the check warns
   instead. Items are kept by path, so one renamed or moved outside the plugin is no longer kept (the list shows it
   as not found).
-- **Sort** lists the oldest recordings first (files by recording time, folders by name) or the newest first. The
+- **Sort** lists the oldest recordings first (files by recording time, folders by name) or the newest first. Browse
+  opens in the order set by **Browse → Sort by default** on the main page (oldest first unless changed). The
   player's previous and next follow the order shown.
 - **Show** filters the tree: **All**, **Only kept** (kept items, and the folders that lead to them), or **Hide kept**.
   It only hides rows: folder sizes and counts still include everything. **Select all** and **Expand all** act on what
@@ -201,6 +221,9 @@ Footage statistics are updated by each check and each Preview. Free space is liv
 - Right-click a file or folder (on a phone or tablet: press and hold it) for a menu that acts on that one item: **Preview** (videos and pictures), **Open/Close
   folder**, **Keep** or **Stop keeping**, and **Delete** (asks first). What can't apply is
   greyed out, with the reason in its tooltip; **Keep** and **Stop keeping** have tooltips saying what they do (an item kept with its folder, say). Arrow keys move through the menu; Esc closes it.
+- **Preview** on a folder plays every video in it, sub-folders included, one after another in the order **Sort**
+  shows (oldest or newest recording first), with automatic play on. Previous and Next move through them; keep and
+  delete work as for a single clip.
 - Rest the pointer on a video's or picture's icon for half a second to see its first frame; moving straight on to
   another icon shows that one at once.
 - Click the name to open it in the player: a scrubber (click or drag; hover shows the time), play/pause, skip back
@@ -211,8 +234,8 @@ Footage statistics are updated by each check and each Preview. Free space is liv
   speed changes it for the rest of the Browse session.
 - In full screen the video fills the screen and the controls float over it: they fade after a few seconds of playing
   without the mouse moving, or at once with the eye button or H; moving the mouse or tapping the video brings them back.
-- Keys: Space play/pause, Left/Right skip back/forward, [ and ] skip less/more, Home/End, Up/Down speed, N/P
-  next/previous clip, M mute, L loop, F full screen, H hide the controls, U keep or stop keeping, Delete, Esc close.
+- Keys: Space play/pause, Left/Right skip back/forward, [ and ] skip less/more, Home/End, Up/Down speed, N/B
+  next/previous clip, M mute, L loop, F full screen, H hide the controls, U keep or stop keeping, Delete, Esc close (the default keys: change them under Footage preview → Keyboard shortcuts).
   Clips are streamed as they play; a video in a codec the browser can't decode (H.265/HEVC in some browsers) shows a
   message instead.
 
@@ -232,8 +255,11 @@ nvr-footage-retention delete <job> --from-file FILE
                                      delete the paths in FILE (NUL-separated, relative to the folder)
 nvr-footage-retention keep <job> [list | add|remove --from-file FILE]
                                      list the kept items, or keep or stop keeping the paths in FILE
+nvr-footage-retention run-global         check every enabled job on the global schedule (what its cron line runs)
 nvr-footage-retention apply-schedule     rewrite the cron file from all jobs
 ```
+
+`<job>` is the job's ID (shown when you hover its name on the card, and first in `list`), not its name.
 
 The log is on the plugin's page and in `/var/log/nvr-footage-retention.log` (also syslog, tag `nvr-footage-retention`).
 

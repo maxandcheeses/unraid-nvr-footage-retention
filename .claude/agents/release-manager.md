@@ -36,10 +36,12 @@ When asked to cut a release:
      embed the version string in the filename.
    - `build.sh`: the `VERSION` variable.
    - (README.md does not embed the version.)
-4. **Add a `<CHANGES>` entry** in `nvr-footage-retention.plg` for the new version, above prior entries,
-   summarizing what changed since the last release (use `git log <last-tag>..HEAD --oneline` to
-   see what's new — don't invent changes, and don't just restate diffs; describe user-facing
-   effect).
+4. **Write the release notes**: a `<CHANGES>` entry in `nvr-footage-retention.plg` for the new version
+   (`###<version>`, then bullets), above prior entries, summarizing what changed since the last release (use
+   `git log <last-tag>..HEAD --oneline` to see what's new — don't invent changes, and don't just restate diffs;
+   describe user-facing effect). Every release needs them: this entry is what users read in Unraid's Plugins page
+   and update dialog (the plugin is a Community Applications app, so it reaches everyone who installed it), and
+   the Release workflow publishes it as the GitHub Release notes.
 5. **Check the build locally**: run `./build.sh`. It validates that `nvr-footage-retention.plg` is well-formed
    XML before packaging and fails loudly if not. Don't bypass or remove that check: a literal `<` in CHANGES
    text (e.g. `</body>`, `<img>`) parses as a real unmatched tag and breaks Unraid's plugin installer with
@@ -57,7 +59,9 @@ When asked to cut a release:
    when the MD5 changed, and publishes the GitHub Release with the `.txz` and `.plg` attached, using the
    CHANGES entry as notes. Run `git pull` afterwards so your `main` has that commit. If the workflow fails,
    fix the cause and push again. Never rewrite the tag: bump to the next `.N` version instead.
-10. Report back the version, tag, release URL and workflow result.
+10. **Check the release notes** on the published release (`gh release view v<version>`): they must be the new
+    CHANGES entry. If they are missing or wrong, fix them with `gh release edit v<version> --notes-file <file>`.
+11. Report back the version, tag, release URL, workflow result and the release notes.
 
 ## Non-release git tasks
 

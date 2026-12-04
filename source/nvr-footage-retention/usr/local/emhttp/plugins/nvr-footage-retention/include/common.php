@@ -32,17 +32,22 @@ function time_formats() {
     return $all;
 }
 const GLOBAL_DEFAULTS = ['LOG_LEVEL' => 'purges',   // same defaults as the script
+    'GLOBAL_SCHEDULE' => '*/15 * * * *', 'GLOBAL_NOTIFY' => 'error,warning',   // for jobs set to use them (SCHEDULE/JOB_NOTIFY=global)
     'NOTIFY_ROUTE' => 'unraid', 'NOTIFY_ERROR' => '7', 'NOTIFY_WARNING' => '7', 'NOTIFY_RECOVER' => '7', 'NOTIFY_INFO' => '1',
     'PREVIEW_SKIP' => '5',      // seconds the player's back and forward buttons jump (the page only; the script doesn't use it)
     'PREVIEW_AUTOPLAY' => '1',  // 1: a clip starts playing when the player opens it (the page only)
-    'PREVIEW_MUTE' => '1'];     // 1: the player opens muted (the page only)
+    'PREVIEW_MUTE' => '1',      // 1: the player opens muted (the page only)
+    'BROWSE_SORT' => 'oldest',  // the order Browse opens in: oldest|newest first (the page only)
+    'PREVIEW_KEYS' => '',
+    'JOB_ORDER' => ''];         // the order of the job cards: job IDs, comma-separated (others follow by ID; the page only)      // the player's shortcuts that differ from the defaults: action=key;... (key URI-encoded; the page only)
 const LOG_LEVELS = ['errors', 'warnings', 'purges', 'all'];
 
 /* Same defaults as the script's job_defaults. */
 const JOB_DEFAULTS = [
+    'NAME' => '',   // the name shown for the job; '' = its ID (the file name, which never changes)
     'ENABLED' => 'yes', 'DISK' => '', 'FOLDER' => '',
     'SIZE_LIMIT_GB' => '0', 'FREE_MIN' => '0', 'FREE_UNIT' => 'pct', 'MAX_AGE_DAYS' => '0',
-    'KEEP_DAYS' => '1', 'HEADROOM_PCT' => '5', 'AGE_FROM' => 'name', 'TIME_FORMAT' => 'unifi', 'UNREAD_NOTIFY' => 'error', 'MATCH' => '', 'REMOVE_EMPTY' => 'yes',
+    'KEEP_DAYS' => '1', 'HEADROOM_PCT' => '5', 'AGE_FROM' => 'name', 'TIME_FORMAT' => 'unifi', 'UNREAD_NOTIFY' => 'error', 'MATCH' => '', 'REMOVE_EMPTY' => 'yes', 'EMPTY_HOURS' => '1',
     'SCHEDULE' => '*/15 * * * *', 'JOB_NOTIFY' => 'error,warning',
 ];
 const STATE_DEFAULTS = ['LAST_RUN' => '', 'LAST_RESULT' => '', 'LAST_SUMMARY' => '', 'LAST_PURGE' => '', 'LAST_PURGE_SUMMARY' => '',
