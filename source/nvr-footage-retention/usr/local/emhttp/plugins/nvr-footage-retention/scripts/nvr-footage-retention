@@ -201,7 +201,6 @@ valid_int()   { [[ $1 =~ ^[0-9]{1,7}$ ]]; }
 # Keep the built-in ones the same as BUILTIN_FORMATS in common.php.
 builtin_format() {  # id: prints its format ("" for auto); fails for an id that isn't built in
   case $1 in
-    auto)    echo '' ;;
     iso)     echo '{YYYY}-{MM}-{DD}_{hh}-{mm}-{ss}' ;;
     compact) echo '{YYYY}{MM}{DD}_{hh}{mm}{ss}' ;;
     iso-t)   echo '{YYYY}-{MM}-{DD}T{hh}:{mm}:{ss}' ;;
@@ -209,6 +208,7 @@ builtin_format() {  # id: prints its format ("" for auto); fails for an id that 
     frigate) echo '{YYYY}-{MM}-{DD}/{hh}/{*}/{mm}.{ss}' ;;           # Frigate: 2026-12-02/20/front/22.57.mp4 (UTC)
     reolink) echo '{YYYY}{MM}{DD}{hh}{mm}{ss}' ;;                    # Reolink FTP: Driveway_00_20261202202257.mp4
     unifi)   echo '{M}-{D}-{YYYY}, {h}.{mm}.{ss}{ap}' ;;
+    auto)    echo '' ;;
     *) return 1 ;;
   esac
 }

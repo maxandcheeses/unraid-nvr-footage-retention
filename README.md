@@ -49,7 +49,7 @@ away and seldom needs changing.
 | Notifications | Use the global notifications | Which kinds the job sends: the global ones, or its own choice of Errors, Warnings, Back to normal, Purges (any or none). See [Notifications](#notifications). |
 | *Advanced:* Headroom | 5% | Once a size or free-space limit is reached, delete until this far past it (5% below an 800 GB limit is 760 GB), so a purge isn't needed at every check. |
 | *Advanced:* Recording time from | The file name | See [Which footage is oldest](#which-footage-is-oldest). |
-| *Advanced:* Time format in names | UniFi Protect | How the recording time is written in this NVR's names: a built-in format or one of your own (see below). |
+| *Advanced:* Time format in names | The first in the list | How the recording time is written in this NVR's names: a built-in format or one of your own (see below). |
 | *Advanced:* Names it can't read | Notify as an error | When a check finds footage (files matching the patterns, hidden ones aside) whose name the time format can't read: notify as an error, as information, or not. The job still runs, ordering those files by a date in their folders, else their modified time. Sent once when it starts, whatever *Notifications* says; the card shows the count. |
 | *Advanced:* Only delete files matching | (all files) | Wildcards matched against file names, one per line, e.g. `*.mp4`. Other files are never deleted, but still count towards the folder size. |
 | *Advanced:* Empty folders | Removed after 1 hour | Folders left empty are removed once they have been empty for this many hours (0 = at the next check), since the NVR may have just made one. The watched folder itself is always kept. |
@@ -70,14 +70,14 @@ Files are then sorted by that time, oldest first (and by modified time where two
 
 | Format | Written | Example |
 |---|---|---|
-| Any built-in format | | any of the formats below that are in the file name, with some leeway in the separators |
 | Date and time with dashes | `{YYYY}-{MM}-{DD}_{hh}-{mm}-{ss}` | `2026-12-02_20-22-57` |
 | Digits only | `{YYYY}{MM}{DD}_{hh}{mm}{ss}` | `20261202_202257` |
 | ISO 8601 | `{YYYY}-{MM}-{DD}T{hh}:{mm}:{ss}` | `2026-12-02T20:22:57` |
 | Dahua (FTP) | `{YYYY}-{MM}-{DD}/{*}/{*}/{*}/{hh}.{mm}.{ss}` | `2026-12-02/001/dav/20/20.22.57-20.37.57[M][0@0][0].dav` |
 | Frigate | `{YYYY}-{MM}-{DD}/{hh}/{*}/{mm}.{ss}` | `2026-12-02/20/front/22.57.mp4` (date and hour from the folders; Frigate writes UTC times, so protection by recent days is off by your time zone's offset) |
 | Reolink (FTP) | `{YYYY}{MM}{DD}{hh}{mm}{ss}` | `Driveway_00_20261202202257.mp4` |
-| UniFi Protect (default) | `{M}-{D}-{YYYY}, {h}.{mm}.{ss}{ap}` | `12-2-2026, 8.22.57pm` |
+| UniFi Protect | `{M}-{D}-{YYYY}, {h}.{mm}.{ss}{ap}` | `12-2-2026, 8.22.57pm` |
+| Any built-in format | | any of the formats above that are in the file name, with some leeway in the separators |
 
 Add your own there for another NVR, or if a format changes. Write how the time appears in a name, with
 `{YYYY}` year, `{MM}` or `{M}` month, `{DD}` or `{D}` day (two digits, or one or two), `{hh}` or `{h}` hour,

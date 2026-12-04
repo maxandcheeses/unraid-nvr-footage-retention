@@ -36,6 +36,11 @@ $frCsrf = $var['csrf_token'] ?? '';
 #nvr-footage-retention .fr-tfmt th, #nvr-footage-retention .fr-tfmt td { padding: 3px 14px 3px 0; text-align: left; font-weight: normal; border: 0; background: none; vertical-align: middle; }
 #nvr-footage-retention .fr-tfmt th { color: #888; font-size: 0.9em; }
 #nvr-footage-retention .fr-tfmt td.fr-ex { color: #888; font-size: 0.9em; }
+#nvr-footage-retention .fr-tfmt tr.fr-tf-tool td { border-top: 1px dashed rgba(128,128,128,0.4); padding-top: 6px; }
+#nvr-footage-retention .fr-tfmt tr.fr-tf-dirrow td { vertical-align: top; padding-top: 6px; }   /* the catch-all and the test folder, set apart */
+#nvr-footage-retention .fr-tfmt tr.fr-tf-dirrow input[type=text] { width: 100%; max-width: 32em; box-sizing: border-box; }
+#nvr-footage-retention .fr-tfmt tr.fr-tf-dirrow .fr-help { white-space: normal; }
+#nvr-footage-retention .fr-tf-box .fr-pathbox .fileTree { position: static; }   /* in the flow: the table's scroll box would clip it */
 #nvr-footage-retention .fr-tfmt td.fr-ex span { display: inline-block; max-width: 17em; white-space: normal; overflow-wrap: anywhere; }   /* a long example wraps (the theme sets nowrap on cells) */   /* a long example wraps */
 #nvr-footage-retention .fr-tfmt input[type=text] { margin: 0; width: 12em; }
 #nvr-footage-retention .fr-tfmt input.fr-tf-fmt { width: 22em; font-family: monospace; }
@@ -130,7 +135,7 @@ $frCsrf = $var['csrf_token'] ?? '';
 #nvr-footage-retention .fr-row label { margin: 0; }
 #nvr-footage-retention .fr-limit.fr-off .fr-limit-val { opacity: 0.4; }
 /* Unraid's folder browser (jquery.filetree) is placed absolutely where it falls: a plain block wrapper puts it under the box. */
-#nvr-footage-retention .fr-pathbox { display: block; }
+#nvr-footage-retention .fr-pathbox { display: block; position: relative; }   /* the folder tree opens under its box, wherever the box is */
 #nvr-footage-retention .fr-pathbox .fileTree { width: 340px; max-width: 90vw; max-height: 300px; overflow-y: auto; box-sizing: border-box;
                                            box-shadow: 0 4px 16px rgba(0,0,0,0.25); }
 #nvr-footage-retention details.fr-adv { margin: 0.8em 0 0.4em; }
@@ -512,12 +517,14 @@ $frCsrf = $var['csrf_token'] ?? '';
 
 <div class="fr-section fr-head"><span class="fr-grow">Recording time formats</span></div>
 <div class="fr-intro">How the recording time is written in file names, so the oldest footage is deleted first. Each job
-  picks one (Edit &rarr; Advanced); UniFi Protect is the default. Add your own if your NVR names files differently.</div>
-<dl><dt>Test formats on the folder:</dt><dd><div class="fr-pathbox"><input type="text" id="fr-tf-dir" class="fr-wide" spellcheck="false" autocomplete="off" placeholder="click to browse, or type a path"
-  data-pickfilter="HIDE_FILES_FILTER" data-pickroot="/mnt" data-pickfolders="true"></div>
-  <span class="fr-help">Test reads the names of this folder's files to show which recording times a format reads; it deletes nothing</span></dd></dl>
+  picks one (Edit &rarr; Advanced). Add your own if your NVR names files differently.</div>
 <dl><dt>Formats:</dt><dd><div class="fr-tf-box">
-<table class="fr-tfmt"><thead><tr><th>Name</th><th>Format</th><th>Example</th><th></th></tr></thead><tbody id="fr-tf-rows"></tbody></table>
+<table class="fr-tfmt"><thead><tr><th>Name</th><th>Format</th><th>Example</th><th></th></tr></thead><tbody id="fr-tf-rows"></tbody>
+<tbody><tr class="fr-tf-tool"><td>Any built-in format</td><td colspan="2"><span class="fr-sub">any of the formats above that are in the file name (and similar)</span></td>
+  <td><input type="button" class="fr-tf-test" value="Test" data-fmt=""><span class="fr-sub">built in</span></td></tr>
+<tr class="fr-tf-dirrow"><td>Test on the folder</td><td colspan="3"><div class="fr-pathbox"><input type="text" id="fr-tf-dir" spellcheck="false" autocomplete="off" placeholder="click to browse, or type a path"
+  data-pickfilter="HIDE_FILES_FILTER" data-pickroot="/mnt" data-pickfolders="true"></div>
+  <span class="fr-help">choose a folder to use the Test buttons: each reads this folder's file names with its format; nothing is deleted</span></td></tr></tbody></table>
 <div id="fr-tf-res" class="fr-tf-res" hidden></div><pre id="fr-tf-out" class="fr-sub fr-tf-out" hidden></pre></div>
   <span class="fr-help">in a format: <code>{YYYY}</code> year, <code>{MM}</code> month, <code>{DD}</code> day, <code>{hh}</code> hour,
   <code>{mm}</code> minutes, <code>{ss}</code> seconds, <code>{ap}</code> am/pm, <code>{*}</code> any text
@@ -991,7 +998,7 @@ $frCsrf = $var['csrf_token'] ?? '';
     return fmt.replace(/\{(YYYY|MM|M|DD|D|hh|h|mm|ss|ap|\*)\}/g, function (_, t) { return v[t]; });
   }
   function tfRow(x) {
-    if (x.builtin) return '<tr><td>' + esc(x.label) + '</td><td>' + (x.format ? '<code>' + esc(x.format) + '</code>' : '<span class="fr-sub">any of the formats below that are in the file name (and similar)</span>') +
+    if (x.builtin) return '<tr><td>' + esc(x.label) + '</td><td>' + '<code>' + esc(x.format) + '</code>' +
       '</td><td class="fr-ex">' + '<span>' + (x.example ? esc(x.example) : x.format ? esc(tfSample(x.format)) : '') + '</span>' + '</td><td><input type="button" class="fr-tf-test" value="Test" data-fmt="' +
       esc(x.format) + '"><span class="fr-sub">built in</span></td></tr>';
     return '<tr class="fr-tf-own"><td><input type="text" class="fr-tf-name" maxlength="40" placeholder="name" value="' + esc(x.id) + '"></td>' +
@@ -999,8 +1006,21 @@ $frCsrf = $var['csrf_token'] ?? '';
       '<td class="fr-ex">' + esc(tfSample(x.format)) + '</td><td><input type="button" class="fr-tf-test" value="Test"><input type="button" class="fr-tf-del" value="Remove"></td></tr>';
   }
   function drawFormats() {
-    tfRows.innerHTML = (state.formats || []).map(tfRow).join('');
+    // Any built-in format is a fixed row at the bottom, with the test folder (so redrawing keeps the folder); the
+    // user's own formats go above it.
+    tfRows.innerHTML = (state.formats || []).filter(function (x) { return x.id !== 'auto'; }).map(tfRow).join('');
+    tfTestable();
   }
+  // The Test buttons need a folder to test on: off until there is one.
+  function tfTestable() {
+    var none = !$('#fr-tf-dir').value.trim();
+    Array.prototype.forEach.call(tfRows.closest('table').querySelectorAll('input.fr-tf-test'), function (b) {
+      if (b.value === 'Testing...') return;
+      b.disabled = none; b.title = none ? 'Choose a folder to test on first' : '';
+    });
+  }
+  if (window.jQuery) jQuery('#fr-tf-dir').on('input change blur', tfTestable);   // the folder browser sets it with jQuery's change()
+  else $('#fr-tf-dir').addEventListener('input', tfTestable);
   function tfSetDirty(d) { tfDirty = d; $('#fr-tf-apply').disabled = $('#fr-tf-reset').disabled = !d; }
   function tfList() {
     return Array.prototype.map.call(tfRows.querySelectorAll('tr.fr-tf-own'), function (tr) {
@@ -1016,14 +1036,14 @@ $frCsrf = $var['csrf_token'] ?? '';
     var tr = ev.target.closest('tr'); if (ev.target.classList.contains('fr-tf-fmt')) tr.querySelector('.fr-ex').textContent = tfSample(ev.target.value);
     tfSetDirty(tfChanged());
   });
-  tfRows.addEventListener('click', function (ev) {
+  tfRows.closest('table').addEventListener('click', function (ev) {
     var t = ev.target;
     if (t.classList.contains('fr-tf-del')) { t.closest('tr').remove(); tfSetDirty(tfChanged()); return; }
     if (!t.classList.contains('fr-tf-test')) return;
-    // Test: the row's format as it stands (an own format needn't be applied first) on the folder above.
+    // Test: the row's format as it stands (an own format needn't be applied first) on the test folder.
     var tr = t.closest('tr'), own = tr.querySelector('.fr-tf-fmt'), fmt = own ? own.value.trim() : t.getAttribute('data-fmt');
     var dir = $('#fr-tf-dir').value.trim(), out = $('#fr-tf-out');
-    if (!dir) { alertBox('Enter the folder to test on (a job\'s folder, say).'); return; }
+    if (!dir) { tfTestable(); return; }
     if (own && !fmt) { alertBox('Write the format first.'); return; }
     var res = $('#fr-tf-res'), name = tr.querySelector('.fr-tf-name') ? tr.querySelector('.fr-tf-name').value.trim() || 'your format' : tr.cells[0].textContent;
     out.hidden = false; res.hidden = true; out.textContent = 'Reading ' + dir + ' ...';
@@ -1045,7 +1065,7 @@ $frCsrf = $var['csrf_token'] ?? '';
   function tfRun(btn, dir, fmt) {
     clearTimeout(btn._frT); btn.classList.remove('fr-tf-pass', 'fr-tf-fail'); btn.disabled = true; btn.value = 'Testing...';
     function done(v) {
-      btn.disabled = false; btn.value = tfWord(v);
+      btn.value = tfWord(v); tfTestable();
       btn.classList.add(v === 'PASSED' ? 'fr-tf-pass' : 'fr-tf-fail');
       btn._frT = setTimeout(function () { btn.value = 'Test'; btn.classList.remove('fr-tf-pass', 'fr-tf-fail'); }, 3000);
     }
@@ -1058,7 +1078,7 @@ $frCsrf = $var['csrf_token'] ?? '';
   }
   $('#fr-tf-add').onclick = function () {
     tfRows.insertAdjacentHTML('beforeend', tfRow({ id: '', format: '', builtin: false }));
-    tfRows.lastElementChild.querySelector('input').focus(); tfSetDirty(tfChanged());
+    tfRows.lastElementChild.querySelector('input').focus(); tfSetDirty(tfChanged()); tfTestable();
   };
   $('#fr-tf-reset').onclick = function () { tfSetDirty(false); drawFormats(); };
   $('#fr-tf-apply').onclick = function () {
@@ -1271,7 +1291,7 @@ $frCsrf = $var['csrf_token'] ?? '';
   // must be the new job's own.
   function openEditor(j, copy) {
     var c = j ? j.cfg : copy ? Object.assign({}, copy.cfg, { NAME: '', DISK: '', FOLDER: '' }) : { ENABLED: 'yes', DISK: '', FOLDER: '', SIZE_LIMIT_GB: '0', FREE_MIN: '0', FREE_UNIT: 'pct', MAX_AGE_DAYS: '0',
-      KEEP_DAYS: '1', HEADROOM_PCT: '5', AGE_FROM: 'name', TIME_FORMAT: TF_DEFAULT, UNREAD_NOTIFY: 'error', MATCH: '', REMOVE_EMPTY: 'yes', EMPTY_HOURS: '1', SCHEDULE: 'global', JOB_NOTIFY: 'global' };   // a new job uses the global schedule and notifications
+      KEEP_DAYS: '1', HEADROOM_PCT: '5', AGE_FROM: 'name', TIME_FORMAT: tfFirst(), UNREAD_NOTIFY: 'error', MATCH: '', REMOVE_EMPTY: 'yes', EMPTY_HOURS: '1', SCHEDULE: 'global', JOB_NOTIFY: 'global' };   // a new job uses the global schedule and notifications
     editing = j ? j.name : null;
     $('#fr-editor-title').textContent = j ? 'Edit job ' + jobLabel(j) : copy ? 'Add job (a copy of ' + jobLabel(copy) + ')' : 'Add job';
     f('NEW').value = j ? '0' : '1';
@@ -1311,13 +1331,13 @@ $frCsrf = $var['csrf_token'] ?? '';
     (top || form).scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   // The editor's format menu: every format, the job's own selected (kept even if it is gone, so saving says so).
-  // The default (what a new job gets) first, marked as such; then the rest in the server's order.
-  var TF_DEFAULT = 'unifi';
+  // In the server's order (a new job gets the first); Any built-in format, a catch-all, last after a divider.
+  function tfFirst() { var l = (state.formats || []).filter(function (x) { return x.id !== 'auto'; }); return l.length ? l[0].id : 'auto'; }
   function fillFormats(sel) {
-    var list = (state.formats || []).slice().sort(function (a, b) { return (b.id === TF_DEFAULT) - (a.id === TF_DEFAULT); });
-    var h = list.map(function (x) {
-      return '<option value="' + esc(x.id) + '">' + esc(x.label) + (x.id === TF_DEFAULT ? ', the default' : '') + (x.format ? ' (' + esc(x.format) + ')' : '') + '</option>';
-    });
+    var list = state.formats || [], auto = list.filter(function (x) { return x.id === 'auto'; });
+    var opt = function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.label) + (x.format ? ' (' + esc(x.format) + ')' : '') + '</option>'; };
+    var h = list.filter(function (x) { return x.id !== 'auto'; }).map(opt);
+    if (auto.length) h.push('<option disabled>\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500</option>', opt(auto[0]));
     if (!list.some(function (x) { return x.id === sel; })) h.push('<option value="' + esc(sel) + '">' + esc(sel) + ' (no longer exists)</option>');
     f('TIME_FORMAT').innerHTML = h.join(''); f('TIME_FORMAT').value = sel;
   }

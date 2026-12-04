@@ -13,9 +13,9 @@ const LOG       = '/var/log/' . PLUGIN . '.log';
 const GLOBAL_CFG = CFG_DIR . '/' . PLUGIN . '.cfg';   // settings for all jobs
 const FORMATS_FILE = CFG_DIR . '/time-formats.list';   // the user's own recording time formats: "name<TAB>format" a line
 /* Built-in recording time formats: same as the script's builtin_format. auto: any of them (the script's own rules).
- * Listed generic first, then by NVR, each group A-Z (the page and the editor show them in this order). */
+ * Listed generic first, then by NVR, each group A-Z, then auto (a catch-all) last: the page and the editor show
+ * them in this order, and a new job from the page gets the first. */
 const BUILTIN_FORMATS = [
-    'auto'    => ['Any built-in format', ''],
     'iso'     => ['Date and time with dashes', '{YYYY}-{MM}-{DD}_{hh}-{mm}-{ss}'],
     'compact' => ['Digits only', '{YYYY}{MM}{DD}_{hh}{mm}{ss}'],
     'iso-t'   => ['ISO 8601', '{YYYY}-{MM}-{DD}T{hh}:{mm}:{ss}'],
@@ -23,6 +23,7 @@ const BUILTIN_FORMATS = [
     'frigate' => ['Frigate', '{YYYY}-{MM}-{DD}/{hh}/{*}/{mm}.{ss}', '2026-12-02/20/front/22.57.mp4'],
     'reolink' => ['Reolink (FTP)', '{YYYY}{MM}{DD}{hh}{mm}{ss}', 'Driveway_00_20261202202257.mp4'],
     'unifi'   => ['UniFi Protect', '{M}-{D}-{YYYY}, {h}.{mm}.{ss}{ap}'],
+    'auto'    => ['Any built-in format', ''],
 ];
 /* Every format a job can pick: id => [label, format, built in]. The user's own are read as data, like the jobs. */
 function time_formats() {
