@@ -1,7 +1,7 @@
 <?xml version="1.0" standalone="yes"?>
 
 <!DOCTYPE PLUGIN [
-<!ENTITY name      "nvr-footage-retention">
+<!ENTITY name      "NVR Footage Retention">
 <!ENTITY author    "Maxwell Luong">
 <!ENTITY version   "2026.12.04.4">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/nvr-footage-retention.plg">
