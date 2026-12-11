@@ -2,12 +2,12 @@
 /* nvr-footage-retention webGUI backend.
  *   GET  action=status               every job (settings, last result, footage statistics, running, live free space), the log
  *   GET  action=output&JOB=          the whole output of the job's last run or preview started from the page
- *   GET  action=tree&JOB=&PATH=[&SORT=newest]  one level of the job's folder from its last scan: sub-folders (total size, files,
+ *   GET  action=tree&JOB=&PATH=[&SORT=]  one level of the job's folder from its last scan: sub-folders (total size, files,
  *                                    oldest and newest recording) and files (size, recording time). PATH '' = the top.
  *                                    Marks what is kept (kept) and folders holding kept items (holds), and lists every
  *                                    kept item with what it holds (keep)
- *   GET  action=clips&JOB=&PATH=[&SORT=newest]  every video under the folder PATH (in its sub-folders too) from the last
- *                                    scan, oldest recording first (or newest): path, recording time, size, kept. At most
+ *   GET  action=clips&JOB=&PATH=[&SORT=]  every video under the folder PATH (in its sub-folders too) from the last
+ *                                    scan, in the order SORT gives (see sort_desc): path, recording time, size, kept. At most
  *                                    CLIPS_MAX, the first in that order
  *   POST action=scan                 list the job's folder again (for Browse); deletes nothing
  *   POST action=delete-items         delete PATHS (JSON list of paths relative to the job's folder: files or folders)
@@ -20,7 +20,7 @@
  *                                    delivery: NOTIFY_ROUTE=unraid|custom, NOTIFY_ERROR|WARNING|RECOVER|INFO=0-7,
  *                                    PREVIEW_SKIP=1-600 (seconds the player skips back and forward), and
  *                                    PREVIEW_AUTOPLAY=0|1 (clips start playing when opened), PREVIEW_MUTE=0|1 (the
- *                                    player opens muted), BROWSE_SORT=oldest|newest (the order Browse opens in),
+ *                                    player opens muted), BROWSE_SORT (one of BROWSE_SORTS: the order Browse opens in),
  *                                    JOB_ORDER (job IDs, comma-separated: the order of the job cards),
  *                                    GLOBAL_SCHEDULE (cron or disabled) and GLOBAL_NOTIFY (kinds), for jobs set to global,
  *                                    PREVIEW_KEYS (the player's own shortcuts: action=key;... with each key URI-encoded)
@@ -39,6 +39,17 @@ const OUTPUT_MAX  = 16 * 1024 * 1024; // bytes action=output returns
 const TREE_MAX  = 5000;               // entries one tree level returns (the rest are counted)
 const CLIPS_MAX = 5000;               // videos a folder's preview plays (the oldest or newest in the folder)
 const DELETE_MAX = 100000;            // paths one delete-items request may list
+// Browse's orders: oldest or newest first everywhere, or the job folder's top level one way and everything inside
+// its folders (sub-folders and files alike) the other way.
+const BROWSE_SORTS = ['oldest', 'newest', 'oldest-newest', 'newest-oldest'];
+
+// Whether SORT lists newest first at the job folder's top level ($top) or inside its folders (!$top).
+function sort_desc($sort, $top) {
+    if ($sort === 'newest') return true;
+    if ($sort === 'oldest-newest') return !$top;
+    if ($sort === 'newest-oldest') return $top;
+    return false;   // oldest (or none)
+}
 
 function fail($msg, $code = 400) { http_response_code($code); echo json_encode(['error' => $msg]); exit; }
 
@@ -227,7 +238,7 @@ case 'tree':
     $dirs = array_values($dirs);
     usort($dirs, fn($a, $b) => strnatcasecmp($a['name'], $b['name']));
     usort($files, fn($a, $b) => $a['key'] <=> $b['key'] ?: strnatcasecmp($a['name'], $b['name']));   // oldest recording first
-    if (($_GET['SORT'] ?? '') === 'newest') { $dirs = array_reverse($dirs); $files = array_reverse($files); }   // newest first
+    if (sort_desc($_GET['SORT'] ?? '', $path === '')) { $dirs = array_reverse($dirs); $files = array_reverse($files); }   // newest first
     $more = max(0, count($dirs) + count($files) - TREE_MAX);
     if ($more) $files = array_slice($files, 0, max(0, TREE_MAX - count($dirs)));
     // A kept item with no files: an empty folder, or gone (deleted or renamed outside the plugin).
@@ -265,8 +276,25 @@ case 'clips':
         }
     }
     fclose($fh);
-    usort($clips, fn($a, $b) => $a['key'] <=> $b['key'] ?: strnatcasecmp($a['path'], $b['path']));
-    if (($_GET['SORT'] ?? '') === 'newest') $clips = array_reverse($clips);
+    $sort = $_GET['SORT'] ?? '';
+    $in = sort_desc($sort, false) ? -1 : 1;   // inside the job's folders
+    if ($path === '' && sort_desc($sort, true) !== sort_desc($sort, false)) {
+        // The top level and inside go opposite ways: as the tree shows them, the top level's folders by name, each
+        // with its videos in the inside order, then the videos at the top level by recording time.
+        $top = sort_desc($sort, true) ? -1 : 1;
+        $grp = fn($c) => ($s = strpos($c['path'], '/')) === false ? null : substr($c['path'], 0, $s);
+        usort($clips, function ($a, $b) use ($grp, $top, $in) {
+            $ga = $grp($a); $gb = $grp($b);
+            if ($ga !== $gb) {
+                if ($ga === null || $gb === null) return $ga === null ? 1 : -1;   // folders before the top's own videos
+                return $top * strnatcasecmp($ga, $gb);
+            }
+            $d = $ga === null ? $top : $in;
+            return $d * ($a['key'] <=> $b['key'] ?: strnatcasecmp($a['path'], $b['path']));
+        });
+    } else {
+        usort($clips, fn($a, $b) => $in * ($a['key'] <=> $b['key'] ?: strnatcasecmp($a['path'], $b['path'])));
+    }
     $more = max(0, count($clips) - CLIPS_MAX);
     echo json_encode(['path' => $path, 'clips' => array_slice($clips, 0, CLIPS_MAX), 'more' => $more]);
     break;
@@ -419,7 +447,7 @@ case 'save-settings':
     foreach (['NOTIFY_ERROR', 'NOTIFY_WARNING', 'NOTIFY_RECOVER', 'NOTIFY_INFO'] as $k) if (!preg_match('/^[0-7]$/D', $g[$k])) fail("invalid $k");
     if (!preg_match('/^[1-9][0-9]{0,2}$/D', $g['PREVIEW_SKIP']) || (int)$g['PREVIEW_SKIP'] > 600) fail('invalid skip: 1 to 600 seconds');
     foreach (['PREVIEW_AUTOPLAY', 'PREVIEW_MUTE'] as $k) if (!preg_match('/^[01]$/D', $g[$k])) fail("invalid $k");
-    if (!in_array($g['BROWSE_SORT'], ['oldest', 'newest'], true)) fail('invalid BROWSE_SORT');
+    if (!in_array($g['BROWSE_SORT'], BROWSE_SORTS, true)) fail('invalid BROWSE_SORT');
     if (!preg_match(RE_CRON, $g['GLOBAL_SCHEDULE']) || $g['GLOBAL_SCHEDULE'] === 'global') fail('Invalid global schedule \'' . $g['GLOBAL_SCHEDULE'] . '\'');
     if (!preg_match(RE_NOTIFY, $g['GLOBAL_NOTIFY']) || $g['GLOBAL_NOTIFY'] === 'global') fail('Invalid global notifications');
     if (strlen($g['JOB_ORDER']) > 4000 || !preg_match('/^([a-z0-9][a-z0-9_-]{0,39}(,[a-z0-9][a-z0-9_-]{0,39})*)?$/D', $g['JOB_ORDER'])) fail('invalid JOB_ORDER');

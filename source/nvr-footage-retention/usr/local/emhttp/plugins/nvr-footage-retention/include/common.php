@@ -43,7 +43,7 @@ const GLOBAL_DEFAULTS = ['LOG_LEVEL' => 'purges',   // same defaults as the scri
     'PREVIEW_SKIP' => '5',      // seconds the player's back and forward buttons jump (the page only; the script doesn't use it)
     'PREVIEW_AUTOPLAY' => '1',  // 1: a clip starts playing when the player opens it (the page only)
     'PREVIEW_MUTE' => '1',      // 1: the player opens muted (the page only)
-    'BROWSE_SORT' => 'oldest',  // the order Browse opens in: oldest|newest first (the page only)
+    'BROWSE_SORT' => 'oldest',  // the order Browse opens in: oldest|newest|oldest-newest|newest-oldest (the page only)
     'PREVIEW_KEYS' => '',
     'JOB_ORDER' => ''];         // the order of the job cards: job IDs, comma-separated (others follow by ID; the page only)      // the player's shortcuts that differ from the defaults: action=key;... (key URI-encoded; the page only)
 const LOG_LEVELS = ['errors', 'warnings', 'purges', 'all'];

@@ -410,7 +410,7 @@ $frCsrf = $var['csrf_token'] ?? '';
     <input type="button" id="fr-b-collapse" value="Collapse all">
     <input type="button" id="fr-b-all" value="Select all">
     <input type="button" id="fr-b-none" value="Select none">
-    <label class="fr-sub">Sort <select id="fr-b-sort"><option value="">Oldest first</option><option value="newest">Newest first</option></select></label>
+    <label class="fr-sub">Sort <select id="fr-b-sort"><option value="">Oldest first</option><option value="newest">Newest first</option><option value="oldest-newest" title="The job folder's folders oldest first, and what is inside them newest first">Oldest folders, newest inside</option><option value="newest-oldest" title="The job folder's folders newest first, and what is inside them oldest first">Newest folders, oldest inside</option></select></label>
     <label class="fr-sub">Show <select id="fr-b-filter"><option value="">All</option><option value="only">Only kept</option><option value="hide">Hide kept</option></select></label>
     <span class="fr-sub" id="fr-b-info"></span>
   </div>
@@ -501,8 +501,8 @@ $frCsrf = $var['csrf_token'] ?? '';
 
 <div class="fr-section fr-head"><span class="fr-grow">Browse</span></div>
 <div class="fr-intro">How Browse lists a job's recordings, for all jobs.</div>
-<dl><dt>Sort by default:</dt><dd><select id="fr-sort-default"><option value="oldest">Oldest first</option><option value="newest">Newest first</option></select>
-  <span class="fr-help">the order Browse lists recordings in when it opens, for all jobs (Sort in Browse changes it for that session)</span></dd></dl>
+<dl><dt>Sort by default:</dt><dd><select id="fr-sort-default"><option value="oldest">Oldest first</option><option value="newest">Newest first</option><option value="oldest-newest">Oldest folders, newest inside</option><option value="newest-oldest">Newest folders, oldest inside</option></select>
+  <span class="fr-help">the order Browse lists recordings in when it opens, for all jobs (Sort in Browse changes it for that session). The mixed orders sort the job folder's own folders one way and everything inside them, sub-folders and files alike, the other way</span></dd></dl>
 <dl><dt>&nbsp;</dt><dd><div class="fr-nbtns"><input type="button" id="fr-br-apply" value="Apply" disabled><input type="button" id="fr-br-reset" value="Reset" disabled></div></dd></dl>
 
 <div class="fr-section fr-head"><span class="fr-grow">Footage preview</span></div>
@@ -1273,10 +1273,12 @@ $frCsrf = $var['csrf_token'] ?? '';
 
   // Browse, Footage preview and Log: a change takes effect with the section's Apply; Reset puts back what is saved.
   // Until then the refresh leaves the section's fields as they are.
+  // BROWSE_SORT as saved, or oldest for anything else (BROWSE_SORTS in exec.php).
+  function browseSort(v) { return ['newest', 'oldest-newest', 'newest-oldest'].indexOf(v) >= 0 ? v : 'oldest'; }
   var SETS = [
     { id: 'gs', fields: [['#fr-gs-sched', 'GLOBAL_SCHEDULE', function () { return globalSched(); }],
                          ['#fr-gs-notify', 'GLOBAL_NOTIFY', function () { return globalNotify(); }]] },
-    { id: 'br', fields: [['#fr-sort-default', 'BROWSE_SORT', function (g) { return g.BROWSE_SORT === 'newest' ? 'newest' : 'oldest'; }]] },
+    { id: 'br', fields: [['#fr-sort-default', 'BROWSE_SORT', function (g) { return browseSort(g.BROWSE_SORT); }]] },
     { id: 'pv', fields: [['#fr-skip-default', 'PREVIEW_SKIP', function () { return String(skipDefault()); }],
                          ['#fr-autoplay-default', 'PREVIEW_AUTOPLAY', function (g) { return g.PREVIEW_AUTOPLAY === '0' ? '0' : '1'; }],
                          ['#fr-mute-default', 'PREVIEW_MUTE', function (g) { return g.PREVIEW_MUTE === '0' ? '0' : '1'; }],
@@ -1706,7 +1708,8 @@ $frCsrf = $var['csrf_token'] ?? '';
     var j = state.jobs.filter(function (x) { return x.name === job; })[0];
     B = { job: job, sel: {}, info: {}, keep: [], undo: {}, undoAll: {} };
     setSkip(skipDefault());   // each Browse session starts from the default skip and sort
-    sortSel.value = (state.settings || {}).BROWSE_SORT === 'newest' ? 'newest' : '';
+    var bs = browseSort((state.settings || {}).BROWSE_SORT);
+    sortSel.value = bs === 'oldest' ? '' : bs;
     drawKept();
     $('#fr-b-title').innerHTML = 'Browse ' + esc(jobLabel(j) || job) + ' <span class="fr-sub fr-path">' + esc(j ? j.path : '') + '</span>';
     $('#fr-b-info').textContent = '';
@@ -1840,7 +1843,8 @@ $frCsrf = $var['csrf_token'] ?? '';
   // Show: all, only kept items (with the folders that lead to them), or everything but kept items. Rows are only
   // hidden: sizes and counts still cover everything. Kept for the next Browse.
   var filterSel = $('#fr-b-filter');
-  // Sort: oldest recordings first (files by recording time, folders by name), or newest first (both reversed). The
+  // Sort: oldest recordings first (files by recording time, folders by name), newest first (both reversed), or the
+  // mixed orders: the top level one way and everything inside its folders the other (the backend's sort_desc). The
   // tree is listed again in the new order, with the same folders open. Kept for the next Browse.
   sortSel.onchange = function () { closeCtx(); hideHover(); reloadTree(); };
   function applyFilter() {
@@ -1981,7 +1985,7 @@ $frCsrf = $var['csrf_token'] ?? '';
 
   // ---------------------------------------------------------------- preview player
   // Clicking a video or picture in Browse plays it here (served by include/media.php, with seeking). Previous and Next
-  // step through the clips in the same folder, in the order listed (Sort: oldest or newest first).
+  // step through the clips in the same folder, in the order listed (Sort).
   var MEDIA_RE = /\.(mp4|m4v|mov|webm|mkv|jpe?g|png|gif|webp)$/i, IMG_RE = /\.(jpe?g|png|gif|webp)$/i;
   var SPEEDS = [0.25, 0.5, 1, 1.5, 2, 4, 8, 16], SKIP = 5;
   var pmodal = $('#fr-player'), pdialog = pmodal.querySelector('.fr-dialog'), video = $('#fr-p-video'), img = $('#fr-p-img'), pmsg = $('#fr-p-msg');

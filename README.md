@@ -221,9 +221,11 @@ saved, and new jobs go at the bottom. Reordering is off while a job is being edi
   Kept footage still counts towards the folder size: if a limit can only be met by deleting it, the check warns
   instead. Items are kept by path, so one renamed or moved outside the plugin is no longer kept (the list shows it
   as not found).
-- **Sort** lists the oldest recordings first (files by recording time, folders by name) or the newest first. Browse
-  opens in the order set by **Browse → Sort by default** on the main page (oldest first unless changed). The
-  player's previous and next follow the order shown.
+- **Sort** lists the oldest recordings first (files by recording time, folders by name) or the newest first. Two
+  mixed orders sort the job folder's own folders one way and everything inside them the other way, sub-folders and
+  files alike: **Oldest folders, newest inside** (the oldest day first, say, with its latest clips at the top) and
+  **Newest folders, oldest inside**. Browse opens in the order set by **Browse → Sort by default** on the main page
+  (oldest first unless changed). The player's previous and next follow the order shown.
 - **Show** filters the tree: **All**, **Only kept** (kept items, and the folders that lead to them), or **Hide kept**.
   It only hides rows: folder sizes and counts still include everything. **Select all** and **Expand all** act on what
   is showing.
@@ -231,7 +233,7 @@ saved, and new jobs go at the bottom. Reordering is off while a job is being edi
   folder**, **Keep** or **Stop keeping**, and **Delete** (asks first). What can't apply is
   greyed out, with the reason in its tooltip; **Keep** and **Stop keeping** have tooltips saying what they do (an item kept with its folder, say). Arrow keys move through the menu; Esc closes it.
 - **Preview** on a folder plays every video in it, sub-folders included, one after another in the order **Sort**
-  shows (oldest or newest recording first), with automatic play on. Previous and Next move through them; keep and
+  shows, with automatic play on. Previous and Next move through them; keep and
   delete work as for a single clip.
 - Rest the pointer on a video's or picture's icon for half a second to see its first frame; moving straight on to
   another icon shows that one at once.
