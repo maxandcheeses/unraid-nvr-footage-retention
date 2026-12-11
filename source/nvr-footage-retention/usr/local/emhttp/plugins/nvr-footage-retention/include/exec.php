@@ -23,6 +23,7 @@
  *                                    player opens muted), BROWSE_SORT (one of BROWSE_SORTS: the order Browse opens in),
  *                                    JOB_ORDER (job IDs, comma-separated: the order of the job cards),
  *                                    GLOBAL_SCHEDULE (cron or disabled) and GLOBAL_NOTIFY (kinds), for jobs set to global,
+ *                                    START_WAIT=0-120 (minutes after the array starts that checks wait for their folder),
  *                                    PREVIEW_KEYS (the player's own shortcuts: action=key;... with each key URI-encoded)
  *   POST action=notify-test          KIND=error|warning|recovery|purge: send a test notification
  *   GET  action=test-format          PATH (a folder under /mnt), FORMAT ("" = any built-in format): which recording
@@ -448,6 +449,7 @@ case 'save-settings':
     if (!preg_match('/^[1-9][0-9]{0,2}$/D', $g['PREVIEW_SKIP']) || (int)$g['PREVIEW_SKIP'] > 600) fail('invalid skip: 1 to 600 seconds');
     foreach (['PREVIEW_AUTOPLAY', 'PREVIEW_MUTE'] as $k) if (!preg_match('/^[01]$/D', $g[$k])) fail("invalid $k");
     if (!in_array($g['BROWSE_SORT'], BROWSE_SORTS, true)) fail('invalid BROWSE_SORT');
+    if (!preg_match('/^[0-9]{1,3}$/D', $g['START_WAIT']) || (int)$g['START_WAIT'] > 120) fail('invalid wait after the array starts: 0 to 120 minutes');
     if (!preg_match(RE_CRON, $g['GLOBAL_SCHEDULE']) || $g['GLOBAL_SCHEDULE'] === 'global') fail('Invalid global schedule \'' . $g['GLOBAL_SCHEDULE'] . '\'');
     if (!preg_match(RE_NOTIFY, $g['GLOBAL_NOTIFY']) || $g['GLOBAL_NOTIFY'] === 'global') fail('Invalid global notifications');
     if (strlen($g['JOB_ORDER']) > 4000 || !preg_match('/^([a-z0-9][a-z0-9_-]{0,39}(,[a-z0-9][a-z0-9_-]{0,39})*)?$/D', $g['JOB_ORDER'])) fail('invalid JOB_ORDER');

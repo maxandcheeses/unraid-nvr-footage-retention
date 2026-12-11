@@ -23,6 +23,8 @@
 #   nvr-footage-retention apply-schedule     rewrite the cron file from all jobs and reload cron
 #   nvr-footage-retention startup            what the plugin runs when it loads (boot, install, update): apply-schedule,
 #                                        and an error notification for every enabled job that needs attention
+#   nvr-footage-retention array-starting     note when the array starts (the plugin's event/starting hook runs it), for
+#                                        START_WAIT
 #   nvr-footage-retention notify-test error|warning|recovery|purge
 #                                        send a test notification the way that kind is delivered
 #   nvr-footage-retention test-format <folder> <format>
@@ -48,6 +50,7 @@ LOG_MAX_LINES=2000
 SHOW_FILES=50                   # preview lists this many files (all with --all)
 MIN_FILE_AGE=900                # seconds: a file modified more recently than this is never deleted (still being written)
 STUCK_MINUTES=120              # a check still running after this long is reported (once) as stuck
+WAIT_STEP=${FOOTAGE_RETENTION_WAIT_STEP:-15}   # seconds between looks for a folder not there yet after the array starts
 VAR_INI=${FOOTAGE_RETENTION_VAR_INI:-/var/local/emhttp/var.ini}   # Unraid's array state (mdState)
 GB=${FOOTAGE_RETENTION_GB_BYTES:-1000000000}   # limits are in decimal GB, as Unraid shows sizes (tests shrink it)
 
@@ -287,7 +290,10 @@ NOTIFY_ROUTE=unraid NOTIFY_ERROR=7 NOTIFY_WARNING=7 NOTIFY_RECOVER=7 NOTIFY_INFO
 # The global schedule and notifications, for jobs set to use them (SCHEDULE=global, JOB_NOTIFY=global): one cron
 # line runs all those jobs (run-global).
 GLOBAL_SCHEDULE="*/15 * * * *" GLOBAL_NOTIFY=error,warning
-GLOBAL_KEYS="LOG_LEVEL NOTIFY_ROUTE NOTIFY_ERROR NOTIFY_WARNING NOTIFY_RECOVER NOTIFY_INFO GLOBAL_SCHEDULE GLOBAL_NOTIFY"
+# Minutes after the array starts during which a check whose disk isn't mounted yet, or whose folder isn't there yet,
+# waits for it instead of failing (wait_for_folder); 0 = don't wait.
+START_WAIT=10
+GLOBAL_KEYS="LOG_LEVEL NOTIFY_ROUTE NOTIFY_ERROR NOTIFY_WARNING NOTIFY_RECOVER NOTIFY_INFO GLOBAL_SCHEDULE GLOBAL_NOTIFY START_WAIT"
 parse_conf "$GLOBAL_CFG" "$GLOBAL_KEYS"
 [[ $LOG_LEVEL =~ ^(errors|warnings|purges|all)$ ]] || LOG_LEVEL=purges
 [[ $NOTIFY_ROUTE =~ ^(unraid|custom)$ ]] || NOTIFY_ROUTE=unraid
@@ -297,6 +303,7 @@ parse_conf "$GLOBAL_CFG" "$GLOBAL_KEYS"
 [[ $NOTIFY_INFO =~ ^[0-7]$ ]] || NOTIFY_INFO=1
 { valid_cron "$GLOBAL_SCHEDULE" && [ "$GLOBAL_SCHEDULE" != global ]; } || GLOBAL_SCHEDULE="*/15 * * * *"
 { valid_notify "$GLOBAL_NOTIFY" && [ "$GLOBAL_NOTIFY" != global ]; } || GLOBAL_NOTIFY=error,warning
+{ [[ $START_WAIT =~ ^[0-9]{1,3}$ ]] && [ "$START_WAIT" -le 120 ]; } || START_WAIT=10
 
 load_job() {  # job: loads its settings (fails if it doesn't exist or the name is invalid)
   valid_job_name "$1" || { echo "invalid job name '$1'" >&2; return 1; }
@@ -598,6 +605,36 @@ on_run_exit() {
   [ "$RUN_PREV" = failed ] || notify alert "NVR Footage Retention: $LABEL failed" "$LAST_SUMMARY"
 }
 
+# Right after the array starts, disks and pools may still be mounting (and shares appearing). Until START_WAIT minutes
+# after the start (noted by array-starting), a check whose disk isn't mounted or whose folder isn't there yet waits
+# for it, looking every WAIT_STEP seconds, instead of failing and alerting. Once the time is up, prepare reports
+# whatever is still wrong as usual. Sets WAITED (minutes waited) when it had to wait.
+WAITED=""
+wait_for_folder() {
+  local since deadline now why start
+  since=$(cat "$RUN_DIR/array-started" 2>/dev/null || true)
+  [[ $since =~ ^[0-9]+$ ]] && [ "$START_WAIT" -gt 0 ] || return 0
+  deadline=$((since + START_WAIT * 60)) start=$(date +%s)
+  while why=$(resolve_dir); [ -n "$why" ]; do
+    now=$(date +%s)
+    { [ "$now" -lt "$deadline" ] && array_started; } || break
+    if [ -z "$WAITED" ]; then
+      WAITED=0
+      log info "waiting: $why; the array started $(day "$since"), so this check waits until $(day "$deadline") for it"
+    fi
+    sleep $(( deadline - now < WAIT_STEP ? deadline - now : WAIT_STEP ))
+  done
+  [ -z "$WAITED" ] || WAITED=$(( ($(date +%s) - start + 59) / 60 ))
+  [ -z "$WAITED" ] || [ -n "$why" ] || log info "/mnt/$DISK/$FOLDER is ready after $WAITED minute(s); checking"
+}
+
+# The plugin's event/starting hook: emhttp runs it as the array starts.
+cmd_array_starting() {
+  mkdir -p "$RUN_DIR"
+  date +%s > "$RUN_DIR/array-started"
+  rm -f "$RUN_DIR/array-stopped"
+}
+
 cmd_run() {
   load_job "$1" || exit 1
   local bad; bad=$(job_problem)
@@ -634,8 +671,10 @@ cmd_run() {
   trap 'CRASH_AT="line $LINENO: $BASH_COMMAND"' ERR
   trap on_run_exit EXIT
   trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+  wait_for_folder
   LAST_RUN=$(date +%s)
   if ! prepare; then
+    [ -z "$WAITED" ] || PREP_ERR+=" (after waiting $WAITED minute(s) for it since the array started)"
     LAST_RESULT=failed LAST_SUMMARY=$PREP_ERR
     save_state
     log error "error: $PREP_ERR"
@@ -1083,8 +1122,9 @@ case "${1:-}" in
   keep)           need_job "${2:-}" keep;    cmd_keep "$2" "${3:-}" "${4:-}" "${5:-}" ;;
   apply-schedule) cmd_apply_schedule ;;
   startup)        cmd_startup ;;
+  array-starting) cmd_array_starting ;;
   run-global)     cmd_run_global ;;
   notify-test)    cmd_notify_test "${2:-}" ;;
   test-format)    cmd_test_format "${2:-}" "${3:-}" ;;
-  *) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

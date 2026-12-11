@@ -1,0 +1,3 @@
+#!/bin/bash
+# emhttp runs this as the array starts: checks soon after wait for disks still mounting (START_WAIT).
+/usr/local/emhttp/plugins/nvr-footage-retention/scripts/nvr-footage-retention array-starting

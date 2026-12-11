@@ -272,6 +272,29 @@ check "runs again once started"                   bash -c '! "$0" run ct | grep 
 check "the page backend reports it started"       grep -q '"array":true' <<<"$(php_get '{"action":"status"}')"
 unset FOOTAGE_RETENTION_VAR_INI
 
+echo "== waiting for the folder after the array starts"
+export FOOTAGE_RETENTION_WAIT_STEP=1
+check "array-starting notes the time"              bash -c '"$0" array-starting && [ $(( $(date +%s) - $(cat /var/run/nvr-footage-retention/array-started) )) -le 5 ]' "$FR"
+check "the page sets the wait"                     bash -c "$(declare -f php_post); P=$P; php_post '{\"action\":\"save-settings\",\"START_WAIT\":\"1\"}' | grep -q ok && grep -qx 'START_WAIT=\"1\"' $CFG/nvr-footage-retention.cfg"
+check "and refuses more than 120 minutes"          grep -q 'invalid wait' <<<"$(php_post '{"action":"save-settings","START_WAIT":"121"}')"
+mkdir -p $W/later
+php_post '{"action":"save-job","NEW":"1","JOB":"sw","NAME":"SW","DISK":"testpool","FOLDER":"cams/later","MAX_AGE_DAYS":"9"}' >/dev/null
+rmdir $W/later
+echo $(( $(date +%s) - 50 )) > /var/run/nvr-footage-retention/array-started
+out=$( (sleep 2; mkdir -p $W/later) & "$FR" run sw 2>&1)
+check "a check soon after the start waits for its folder" grep -q 'waiting: folder .* does not exist' <<<"$out"
+check "and runs once it is there"                  grep -qx 'LAST_RESULT="ok"' $CFG/state/sw.state
+rmdir $W/later; echo $(( $(date +%s) - 58 )) > /var/run/nvr-footage-retention/array-started
+out=$("$FR" run sw 2>&1 || true)
+check "still missing when the wait is up, it fails" grep -qx 'LAST_RESULT="failed"' $CFG/state/sw.state
+check "and says it waited"                         grep -q 'after waiting 1 minute(s)' <<<"$out"
+rm -f $CFG/state/sw.state; echo $(( $(date +%s) - 120 )) > /var/run/nvr-footage-retention/array-started
+out=$("$FR" run sw 2>&1 || true)
+check "later on, it fails without waiting"         bash -c '! grep -q waiting <<<"$0" && grep -q "does not exist" <<<"$0"' "$out"
+php_post '{"action":"delete-job","JOB":"sw"}' >/dev/null; rm -f $CFG/state/sw.state /var/run/nvr-footage-retention/array-started
+php_post '{"action":"save-settings","START_WAIT":"10"}' >/dev/null
+unset FOOTAGE_RETENTION_WAIT_STEP
+
 echo "== config files are read as data, never run"
 cat > $CFG/jobs/ct.cfg <<'EOF'
 DISK="testpool"

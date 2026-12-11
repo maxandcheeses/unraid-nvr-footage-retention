@@ -24,6 +24,7 @@ source/nvr-footage-retention/ files installed onto Unraid, mirroring their targe
     include/common.php    paths, job defaults, read_conf and job_dir, shared by exec.php and media.php
     include/validate.php  the PHP validators, job_problem and valid_item (tests/parity.sh uses them)
     scripts/migrate       moves the settings of the old name (footage-retention); run by the .plg
+    event/starting        emhttp runs it as the array starts: `array-starting` notes the time (START_WAIT)
     scripts/nvr-footage-retention  the engine (bash + gawk); linked to /usr/local/sbin/nvr-footage-retention by the .plg
     README.md             description shown on Unraid's Plugins page
 tests/                    run.sh (entry point), container.sh, smoke.sh, parity.sh, page.test.js
@@ -45,6 +46,7 @@ Runtime files on the server (not in the repo):
 | `/boot/config/plugins/nvr-footage-retention/nvr-footage-retention.cron` | written by `apply-schedule`, merged by `update_cron` |
 | `/var/run/nvr-footage-retention/<job>.lock` | `flock` lock: one run or preview per job; the page reads it to show "running" |
 | `/var/run/nvr-footage-retention/<job>.scan`, `.plan` | the last scan (sorted file list) and the files a run will delete |
+| `/var/run/nvr-footage-retention/array-started` | when the array last started (written by `event/starting`); checks wait for their folder until START_WAIT minutes after it |
 | `/var/run/nvr-footage-retention/<job>.out`, `.mode` | output of the last run or preview started from the page, and which it was |
 | `/var/log/nvr-footage-retention.log` | the plugin's log (RAM, last 2000 lines); also syslog, tag `nvr-footage-retention` |
 
@@ -95,6 +97,10 @@ folders older than `EMPTY_DIR_MINUTES`, write the state file and notify.
 - `run` skips quietly (exit 0, state untouched, logged once via `$RUN_DIR/array-stopped`) unless var.ini says
   `mdState="STARTED"`; `preview`, `scan` and `delete` refuse. `array_started` in common.php is the PHP twin.
   Without var.ini (the test container) the array counts as started; tests point FOOTAGE_RETENTION_VAR_INI at a fake.
+- After the array starts, disks and pools may still be mounting. `wait_for_folder` (in `run`, before `prepare`):
+  until START_WAIT minutes (global, default 10, 0 = off) after `$RUN_DIR/array-started`, a `resolve_dir` failure
+  is waited out, looking every WAIT_STEP seconds (tests shrink it with FOOTAGE_RETENTION_WAIT_STEP); after that,
+  `prepare` fails as usual and the error says how long it waited. No marker (installed with the array running) = no wait.
 - `preview` is the same up to the plan, then prints it; it updates the STAT_* values but not the last result.
 
 ## Rules

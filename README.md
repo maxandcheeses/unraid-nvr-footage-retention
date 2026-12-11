@@ -175,6 +175,11 @@ Settings -> Notifications.
 Checks only run while the array is started; while it's stopped they're skipped without an error (the log
 notes it once) and the page says so.
 
+Disks and pools can take a few minutes to mount after the array starts. For **Array start → Wait for a job's
+folder** on the main page (10 minutes unless changed; Don't wait turns it off) after the array starts, a check that
+finds its disk not mounted, or its folder not there yet, waits for it, looking again every 15 seconds, instead of
+failing. If the folder is still missing when that time is up, the check fails as usual and says how long it waited.
+
 ## The job card
 
 Each job's card shows:
