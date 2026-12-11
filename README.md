@@ -126,8 +126,10 @@ goes in it:
 | Errors, warnings and purges (default) | also each purge, each delete from Browse, and checks pausing while the array is stopped |
 | Everything | also every check that found nothing to do, and changes to what is kept |
 
-It keeps the last 2,000 lines; **Clear log** empties it (the system log is untouched). **Clear entries older than**
-(Never unless changed, or 1, 5, 10 or 30 days) removes older entries at each check and as soon as it's applied.
+It keeps the last 2,000 lines; **Clear log** empties it (the system log is untouched). **Clear the log** removes old entries on a
+schedule of its own: every hour, 6, 12 or 24 hours (on the hour, counted from midnight; every 24 hours unless
+changed, at midnight), or never. **Entries older than** says which: those older than 1, 5, 10 or 30 days (5 unless
+changed), or any age (the whole log).
 
 **Footage preview** on the main page sets, for all jobs, how far the player's back and forward buttons skip (default 5
 seconds) and whether a clip starts playing when it opens (default on; off, it opens paused on its first frame, though

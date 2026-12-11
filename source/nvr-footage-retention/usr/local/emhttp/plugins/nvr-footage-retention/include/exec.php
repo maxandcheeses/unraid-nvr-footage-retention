@@ -16,8 +16,9 @@
  *   POST action=delete-job           remove a job's settings (the footage is not touched)
  *   POST action=start                start a job in the background: MODE=run|preview|preview-all
  *   POST action=clear-log            empty the plugin's log file (syslog is not touched)
- *   POST action=save-settings        settings for all jobs: LOG_LEVEL=errors|warnings|purges|all, LOG_KEEP_DAYS=0|1|5|10|30
- *                                    (days the log keeps entries; 0 = no limit), and notification
+ *   POST action=save-settings        settings for all jobs: LOG_LEVEL=errors|warnings|purges|all, LOG_CLEAR_HOURS=0|1|6|12|24
+ *                                    (clear the log every so many hours; 0 = never),
+ *                                    LOG_CLEAR_DAYS=0|1|5|10|30 (what clearing removes: entries older than that; 0 = all), and notification
  *                                    delivery: NOTIFY_ROUTE=unraid|custom, NOTIFY_ERROR|WARNING|RECOVER|INFO=0-7,
  *                                    PREVIEW_SKIP=1-600 (seconds the player skips back and forward), and
  *                                    PREVIEW_AUTOPLAY=0|1 (clips start playing when opened), PREVIEW_MUTE=0|1 (the
@@ -445,7 +446,8 @@ case 'save-settings':
     $g = read_conf(GLOBAL_CFG, GLOBAL_DEFAULTS);
     foreach (GLOBAL_DEFAULTS as $k => $_) if (isset($_POST[$k])) $g[$k] = trim((string)$_POST[$k]);
     if (!in_array($g['LOG_LEVEL'], LOG_LEVELS, true)) fail('invalid log level');
-    if (!in_array($g['LOG_KEEP_DAYS'], ['0', '1', '5', '10', '30'], true)) fail('invalid log keep days: 0, 1, 5, 10 or 30');
+    if (!in_array($g['LOG_CLEAR_HOURS'], ['0', '1', '6', '12', '24'], true)) fail('invalid log clearing: every 1, 6, 12 or 24 hours, or 0 (never)');
+    if (!in_array($g['LOG_CLEAR_DAYS'], ['0', '1', '5', '10', '30'], true)) fail('invalid age of log entries to clear: 1, 5, 10 or 30 days, or 0 (any)');
     if (!in_array($g['NOTIFY_ROUTE'], ['unraid', 'custom'], true)) fail('invalid notification delivery');
     foreach (['NOTIFY_ERROR', 'NOTIFY_WARNING', 'NOTIFY_RECOVER', 'NOTIFY_INFO'] as $k) if (!preg_match('/^[0-7]$/D', $g[$k])) fail("invalid $k");
     if (!preg_match('/^[1-9][0-9]{0,2}$/D', $g['PREVIEW_SKIP']) || (int)$g['PREVIEW_SKIP'] > 600) fail('invalid skip: 1 to 600 seconds');
@@ -458,7 +460,7 @@ case 'save-settings':
     if (strlen($g['PREVIEW_KEYS']) > 1000 || !preg_match('/^([a-z]+=[A-Za-z0-9%._-]+(;[a-z]+=[A-Za-z0-9%._-]+)*)?$/D', $g['PREVIEW_KEYS'])) fail('invalid PREVIEW_KEYS');
     write_conf(GLOBAL_CFG, $g, GLOBAL_DEFAULTS);
     if (isset($_POST['GLOBAL_SCHEDULE'])) script(['apply-schedule']);   // the global schedule's cron line
-    if (isset($_POST['LOG_KEEP_DAYS'])) script(['prune-log']);           // a shorter time applies now, not at the next check
+    if (isset($_POST['LOG_CLEAR_HOURS'])) script(['apply-schedule']);   // the log clearing's cron line
     echo json_encode(['ok' => true]);
     break;
 

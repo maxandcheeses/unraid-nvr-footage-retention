@@ -85,8 +85,10 @@ folders older than `EMPTY_DIR_MINUTES`, write the state file and notify.
   older errors|warnings|all values still mean error / error,warning / all four (valid_notify, RE_NOTIFY).
 - Logging: `logq LEVEL msg` / `log LEVEL msg` (log also prints), LEVEL error|warning|purge|info, filtered by
   LOG_LEVEL (errors|warnings|purges|all, default purges) from the global `$CFG_DIR/nvr-footage-retention.cfg`
-  (GLOBAL_DEFAULTS in common.php; the page saves it with `save-settings`). `prune_log` drops entries older than
-  LOG_KEEP_DAYS (0 = off, 1, 5, 10, 30) at the start of each `run` and on `prune-log` (save-settings runs it).
+  (GLOBAL_DEFAULTS in common.php; the page saves it with `save-settings`). LOG_CLEAR_HOURS (1, 6, 12, 24 = the default, 0 = never):
+  `apply-schedule` adds a cron line running `clear-log` on that schedule (`log_clear_cron`), and save-settings re-runs
+  `apply-schedule` when it changes. `clear-log` removes the entries older than LOG_CLEAR_DAYS (1, 5 = the default,
+  10, 30; 0 = all of them).
 - Delivery: `notify` filters by JOB_NOTIFY, then `deliver` routes by the global NOTIFY_ROUTE: `unraid` passes the
   importance alone; `custom` passes `-i "<importance> <mask>"` (Unraid's overrule: 1 browser, 2 email, 4 agents)
   from NOTIFY_ERROR/WARNING/RECOVER (cleared)/INFO (purges), skips a 0 mask; email goes to Unraid's own recipients. `notify-test KIND` uses the same path.

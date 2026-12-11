@@ -553,13 +553,19 @@ $frCsrf = $var['csrf_token'] ?? '';
     <option value="purges">Errors, warnings and purges</option>
     <option value="all">Everything</option></select>
   <span class="fr-help">what goes in the log (and the system log), for all jobs</span></dd></dl>
-<dl><dt>Clear entries older than:</dt><dd><select id="fr-log-keep">
-    <option value="0">Never</option>
+<dl><dt>Clear the log:</dt><dd><span class="fr-row"><select id="fr-log-clear-every">
+    <option value="1">Every hour</option>
+    <option value="6">Every 6 hours</option>
+    <option value="12">Every 12 hours</option>
+    <option value="24">Every 24 hours</option>
+    <option value="0">Never</option></select>
+  <label for="fr-log-clear-age">removing entries older than</label> <select id="fr-log-clear-age">
+    <option value="0">any age (the whole log)</option>
     <option value="1">1 day</option>
     <option value="5">5 days</option>
     <option value="10">10 days</option>
-    <option value="30">30 days</option></select>
-  <span class="fr-help">older entries are removed at each check, and when you apply this (the log keeps at most 2,000 lines either way; the system log is untouched)</span></dd></dl>
+    <option value="30">30 days</option></select></span>
+  <span class="fr-help">on the hour, counted from midnight (every 24 hours: at midnight); newer entries stay. The log keeps at most 2,000 lines either way; the system log is untouched</span></dd></dl>
 <dl><dt>&nbsp;</dt><dd><div class="fr-nbtns"><input type="button" id="fr-lg-apply" value="Apply" disabled><input type="button" id="fr-lg-reset" value="Reset" disabled></div></dd></dl>
 <pre id="fr-log" class="fr-sub">loading...</pre>
 </div>
@@ -1299,7 +1305,8 @@ $frCsrf = $var['csrf_token'] ?? '';
                          ['#fr-mute-default', 'PREVIEW_MUTE', function (g) { return g.PREVIEW_MUTE === '0' ? '0' : '1'; }],
                          ['#fr-keys-default', 'PREVIEW_KEYS', function (g) { return keysNorm(g.PREVIEW_KEYS || ''); }]] },
     { id: 'lg', fields: [['#fr-log-level', 'LOG_LEVEL', function (g) { return g.LOG_LEVEL; }],
-                         ['#fr-log-keep', 'LOG_KEEP_DAYS', function (g) { return ['1', '5', '10', '30'].indexOf(g.LOG_KEEP_DAYS) >= 0 ? g.LOG_KEEP_DAYS : '0'; }]] }
+                         ['#fr-log-clear-every', 'LOG_CLEAR_HOURS', function (g) { return ['0', '1', '6', '12'].indexOf(g.LOG_CLEAR_HOURS) >= 0 ? g.LOG_CLEAR_HOURS : '24'; }],
+                         ['#fr-log-clear-age', 'LOG_CLEAR_DAYS', function (g) { return ['0', '1', '10', '30'].indexOf(g.LOG_CLEAR_DAYS) >= 0 ? g.LOG_CLEAR_DAYS : '5'; }]] }
   ];
   function setDirty_(set) {
     var g = state.settings || {};
@@ -1318,9 +1325,13 @@ $frCsrf = $var['csrf_token'] ?? '';
       $(x[0]).value = x[2](g);
       if (x[0] === '#fr-keys-default') drawKeys();
       if (x[0] === '#fr-gs-notify') drawGlobal();
+      if (x[0] === '#fr-log-clear-age') logClearSync();
     });
     setButtons(set);
   }
+  // The age only matters when the log is cleared at all.
+  function logClearSync() { $('#fr-log-clear-age').disabled = $('#fr-log-clear-every').value === '0'; }
+  $('#fr-log-clear-every').addEventListener('change', logClearSync);
   SETS.forEach(function (set) {
     set.fields.forEach(function (x) { $(x[0]).addEventListener('change', function () { setButtons(set); }); });
     $('#fr-' + set.id + '-reset').onclick = function () { drawSet(set); };
