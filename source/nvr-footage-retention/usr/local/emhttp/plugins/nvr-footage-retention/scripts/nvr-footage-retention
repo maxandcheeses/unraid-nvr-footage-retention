@@ -25,6 +25,7 @@
 #                                        and an error notification for every enabled job that needs attention
 #   nvr-footage-retention array-starting     note when the array starts (the plugin's event/starting hook runs it), for
 #                                        START_WAIT
+#   nvr-footage-retention prune-log          remove log entries older than LOG_KEEP_DAYS (each check does it too)
 #   nvr-footage-retention notify-test error|warning|recovery|purge
 #                                        send a test notification the way that kind is delivered
 #   nvr-footage-retention test-format <folder> <format>
@@ -110,6 +111,17 @@ logq() {  # level message: syslog + the plugin's own log file (if LOG_LEVEL logs
     if [ "$(wc -l < "$LOG_FILE")" -gt "$LOG_MAX_LINES" ]; then
       tail -n "$LOG_MAX_LINES" "$LOG_FILE" > "$LOG_FILE.tmp" && mv -f "$LOG_FILE.tmp" "$LOG_FILE"
     fi; } 2>/dev/null || true
+}
+# Remove the log's entries older than LOG_KEEP_DAYS. Cheap when there is nothing to do: only the first line's time is
+# read. Lines are 'YYYY-MM-DD HH:MM:SS message', so the times compare as text.
+prune_log() {
+  [ "$LOG_KEEP_DAYS" -gt 0 ] && [ -s "$LOG_FILE" ] || return 0
+  local cut first
+  cut=$(date -d "-$LOG_KEEP_DAYS days" '+%Y-%m-%d %H:%M:%S')
+  first=$(head -c 19 "$LOG_FILE")
+  [[ $first < $cut ]] || return 0
+  { gawk -v c="$cut" '/^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}/ { keep = substr($0, 1, 19) >= c } keep' \
+      "$LOG_FILE" > "$LOG_FILE.tmp" && mv -f "$LOG_FILE.tmp" "$LOG_FILE"; } 2>/dev/null || true
 }
 log() { local l=$1; shift; logq "$l" "$*"; echo "$*"; }   # level message: logq, and print it
 die() { echo "$*" >&2; exit 1; }
@@ -293,7 +305,9 @@ GLOBAL_SCHEDULE="*/15 * * * *" GLOBAL_NOTIFY=error,warning
 # Minutes after the array starts during which a check whose disk isn't mounted yet, or whose folder isn't there yet,
 # waits for it instead of failing (wait_for_folder); 0 = don't wait.
 START_WAIT=10
-GLOBAL_KEYS="LOG_LEVEL NOTIFY_ROUTE NOTIFY_ERROR NOTIFY_WARNING NOTIFY_RECOVER NOTIFY_INFO GLOBAL_SCHEDULE GLOBAL_NOTIFY START_WAIT"
+# Days the plugin's log keeps entries (prune_log); 0 = until the line cap (LOG_MAX_LINES) or Clear log.
+LOG_KEEP_DAYS=0
+GLOBAL_KEYS="LOG_LEVEL NOTIFY_ROUTE NOTIFY_ERROR NOTIFY_WARNING NOTIFY_RECOVER NOTIFY_INFO GLOBAL_SCHEDULE GLOBAL_NOTIFY START_WAIT LOG_KEEP_DAYS"
 parse_conf "$GLOBAL_CFG" "$GLOBAL_KEYS"
 [[ $LOG_LEVEL =~ ^(errors|warnings|purges|all)$ ]] || LOG_LEVEL=purges
 [[ $NOTIFY_ROUTE =~ ^(unraid|custom)$ ]] || NOTIFY_ROUTE=unraid
@@ -304,6 +318,7 @@ parse_conf "$GLOBAL_CFG" "$GLOBAL_KEYS"
 { valid_cron "$GLOBAL_SCHEDULE" && [ "$GLOBAL_SCHEDULE" != global ]; } || GLOBAL_SCHEDULE="*/15 * * * *"
 { valid_notify "$GLOBAL_NOTIFY" && [ "$GLOBAL_NOTIFY" != global ]; } || GLOBAL_NOTIFY=error,warning
 { [[ $START_WAIT =~ ^[0-9]{1,3}$ ]] && [ "$START_WAIT" -le 120 ]; } || START_WAIT=10
+[[ $LOG_KEEP_DAYS =~ ^(0|1|5|10|30)$ ]] || LOG_KEEP_DAYS=0
 
 load_job() {  # job: loads its settings (fails if it doesn't exist or the name is invalid)
   valid_job_name "$1" || { echo "invalid job name '$1'" >&2; return 1; }
@@ -636,6 +651,7 @@ cmd_array_starting() {
 }
 
 cmd_run() {
+  prune_log
   load_job "$1" || exit 1
   local bad; bad=$(job_problem)
   if [ -n "$bad" ]; then flag_problems "$JOB" >/dev/null; die "$JOB needs attention: $bad"; fi
@@ -1123,8 +1139,9 @@ case "${1:-}" in
   apply-schedule) cmd_apply_schedule ;;
   startup)        cmd_startup ;;
   array-starting) cmd_array_starting ;;
+  prune-log)      prune_log ;;
   run-global)     cmd_run_global ;;
   notify-test)    cmd_notify_test "${2:-}" ;;
   test-format)    cmd_test_format "${2:-}" "${3:-}" ;;
-  *) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

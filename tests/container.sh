@@ -76,6 +76,17 @@ check "and it's stored for all jobs"              grep -q '^LOG_LEVEL="all"' $CF
 check "Everything logs quiet checks"             bash -c '"$0" run ct >/dev/null; grep -q "\[ct\] within limits" /var/log/nvr-footage-retention.log' "$FR"
 check "status returns the log level"              grep -q '"LOG_LEVEL":"all"' <<<"$(php_get '{"action":"status"}')"
 check "an invalid log level is refused"           grep -q 'invalid log level' <<<"$(php_post '{"action":"save-settings","LOG_LEVEL":"loud"}')"
+L=/var/log/nvr-footage-retention.log
+{ echo "$(date -d '-7 days' '+%Y-%m-%d %H:%M:%S') [ct] old entry"; echo "an old entry's second line"
+  echo "$(date -d '-1 day' '+%Y-%m-%d %H:%M:%S') [ct] recent entry"; echo "a recent entry's second line"; } > $L
+check "the log keeps everything by default"       bash -c '"$0" run ct >/dev/null; grep -q "old entry" '$L "$FR"
+check "the page sets days to keep, applied now"   bash -c "$(declare -f php_post); P=$P; php_post '{\"action\":\"save-settings\",\"LOG_KEEP_DAYS\":\"5\"}' | grep -q ok && ! grep -q 'old entry' $L && grep -q 'recent entry' $L"
+check "older lines go with their entry"           bash -c "! grep -q \"old entry's second\" $L && grep -q \"recent entry's second\" $L"
+php_post '{"action":"save-settings","LOG_KEEP_DAYS":"1"}' >/dev/null
+echo "$(date -d '-2 days' '+%Y-%m-%d %H:%M:%S') [ct] old entry" | cat - $L > $L.t && mv $L.t $L
+check "each check removes what has aged out"      bash -c '"$0" run ct >/dev/null; ! grep -q "old entry" '$L "$FR"
+check "other days to keep are refused"            grep -q 'invalid log keep days' <<<"$(php_post '{"action":"save-settings","LOG_KEEP_DAYS":"7"}')"
+php_post '{"action":"save-settings","LOG_KEEP_DAYS":"0"}' >/dev/null
 check "the page saves the preview skip"           grep -q '"ok":true' <<<"$(php_post '{"action":"save-settings","PREVIEW_SKIP":"10"}')"
 check "and status returns it"                     grep -q '"PREVIEW_SKIP":"10"' <<<"$(php_get '{"action":"status"}')"
 check "a skip over 600 is refused"                grep -q 'invalid skip' <<<"$(php_post '{"action":"save-settings","PREVIEW_SKIP":"601"}')"

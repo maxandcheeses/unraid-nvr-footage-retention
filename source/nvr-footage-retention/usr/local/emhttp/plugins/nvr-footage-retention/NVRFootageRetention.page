@@ -553,6 +553,13 @@ $frCsrf = $var['csrf_token'] ?? '';
     <option value="purges">Errors, warnings and purges</option>
     <option value="all">Everything</option></select>
   <span class="fr-help">what goes in the log (and the system log), for all jobs</span></dd></dl>
+<dl><dt>Clear entries older than:</dt><dd><select id="fr-log-keep">
+    <option value="0">Never</option>
+    <option value="1">1 day</option>
+    <option value="5">5 days</option>
+    <option value="10">10 days</option>
+    <option value="30">30 days</option></select>
+  <span class="fr-help">older entries are removed at each check, and when you apply this (the log keeps at most 2,000 lines either way; the system log is untouched)</span></dd></dl>
 <dl><dt>&nbsp;</dt><dd><div class="fr-nbtns"><input type="button" id="fr-lg-apply" value="Apply" disabled><input type="button" id="fr-lg-reset" value="Reset" disabled></div></dd></dl>
 <pre id="fr-log" class="fr-sub">loading...</pre>
 </div>
@@ -1291,7 +1298,8 @@ $frCsrf = $var['csrf_token'] ?? '';
                          ['#fr-autoplay-default', 'PREVIEW_AUTOPLAY', function (g) { return g.PREVIEW_AUTOPLAY === '0' ? '0' : '1'; }],
                          ['#fr-mute-default', 'PREVIEW_MUTE', function (g) { return g.PREVIEW_MUTE === '0' ? '0' : '1'; }],
                          ['#fr-keys-default', 'PREVIEW_KEYS', function (g) { return keysNorm(g.PREVIEW_KEYS || ''); }]] },
-    { id: 'lg', fields: [['#fr-log-level', 'LOG_LEVEL', function (g) { return g.LOG_LEVEL; }]] }
+    { id: 'lg', fields: [['#fr-log-level', 'LOG_LEVEL', function (g) { return g.LOG_LEVEL; }],
+                         ['#fr-log-keep', 'LOG_KEEP_DAYS', function (g) { return ['1', '5', '10', '30'].indexOf(g.LOG_KEEP_DAYS) >= 0 ? g.LOG_KEEP_DAYS : '0'; }]] }
   ];
   function setDirty_(set) {
     var g = state.settings || {};

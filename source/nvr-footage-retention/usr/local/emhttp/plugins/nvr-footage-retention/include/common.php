@@ -39,6 +39,7 @@ function time_formats() {
 }
 const GLOBAL_DEFAULTS = ['LOG_LEVEL' => 'purges',   // same defaults as the script
     'GLOBAL_SCHEDULE' => '*/15 * * * *', 'GLOBAL_NOTIFY' => 'error,warning',   // for jobs set to use them (SCHEDULE/JOB_NOTIFY=global)
+    'LOG_KEEP_DAYS' => '0',     // days the log keeps entries: 0 (no limit but its 2000 lines), 1, 5, 10 or 30
     'START_WAIT' => '10',       // minutes after the array starts that a check waits for its disk or folder (0-120; 0 = no wait)
     'NOTIFY_ROUTE' => 'unraid', 'NOTIFY_ERROR' => '7', 'NOTIFY_WARNING' => '7', 'NOTIFY_RECOVER' => '7', 'NOTIFY_INFO' => '1',
     'PREVIEW_SKIP' => '5',      // seconds the player's back and forward buttons jump (the page only; the script doesn't use it)
