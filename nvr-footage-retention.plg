@@ -8,7 +8,7 @@
 <!ENTITY supportURL "https://github.com/maxandcheeses/unraid-nvr-footage-retention/issues">
 <!-- The .txz is attached as a GitHub Release asset (tag vVERSION), not committed to main. -->
 <!ENTITY pkgURL    "https://github.com/maxandcheeses/unraid-nvr-footage-retention/releases/download/v&version;/&name;-&version;-noarch.txz">
-<!ENTITY pkgMD5    "87e17851de14962299d177f1f029a70a">
+<!ENTITY pkgMD5    "38029e648b64ec6dc493407f7d12f99e">
 ]>
 
 <PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="&pluginURL;" support="&supportURL;" launch="Settings/NVRFootageRetention" icon="video-camera" min="6.12.0">
