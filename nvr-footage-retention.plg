@@ -3,7 +3,7 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "nvr-footage-retention">
 <!ENTITY author    "Maxwell Luong">
-<!ENTITY version   "2026.12.04.4">
+<!ENTITY version   "2026.12.11">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/maxandcheeses/unraid-nvr-footage-retention/main/nvr-footage-retention.plg">
 <!ENTITY supportURL "https://github.com/maxandcheeses/unraid-nvr-footage-retention/issues">
 <!-- The .txz is attached as a GitHub Release asset (tag vVERSION), not committed to main. -->
@@ -15,6 +15,26 @@
 
   <CHANGES>
 ###&version;
+- Browse has two more sort orders: Oldest folders, newest inside, and
+  Newest folders, oldest inside. The job folder's own folders (days, say)
+  are sorted one way and everything inside them, sub-folders and files
+  alike, the other way. Previewing a folder plays in the same order, and
+  either can be the default under Browse on the main page.
+- Checks no longer fail and alert just because the array has only just
+  started. For a while after the array starts (Array start on the main
+  page: 10 minutes unless changed, or Don't wait), a check whose disk isn't
+  mounted yet, or whose folder isn't there yet, waits for it and then runs.
+  If it's still missing when the time is up, the check fails as before and
+  says how long it waited. The wait begins with the next array start after
+  updating.
+- The log can be cleared on a schedule: every hour, 6, 12 or 24 hours (24
+  unless changed, at midnight) or never, removing entries older than 1, 5,
+  10 or 30 days (5 unless changed) or the whole log. Set it under Log on
+  the main page.
+- Recording time formats: the button that adds a format is now at the top
+  of the list, in the table's header row.
+
+###2026.12.04.4
 - Jobs that need attention (a settings problem, such as a missing time
   format) are no longer turned off. They stay enabled but aren't scheduled
   or run until fixed, show red, and send an error notification when the
