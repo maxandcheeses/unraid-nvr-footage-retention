@@ -210,6 +210,14 @@ file on `main`); Unraid then offers updates whenever `main`'s `.plg` has a newer
 - CA's moderators review plugins: keep the plugin within the CA rules (no telemetry, nothing downloaded at run
   time, nothing outside its own paths changed).
 
+## Issues and project board
+
+This repo and the GitHub Project [[Unraid] NVR Footage Retention](https://github.com/users/maxandcheeses/projects/3)
+(user project 3) belong to each other, one to one: the project is linked to this repo and no other, and it holds only
+this repo's issues and PRs. Add new issues here to that project
+(`gh project item-add 3 --owner maxandcheeses --url <issue-url>`), never to another project, and never link another
+repo or add another repo's items to it.
+
 ## Git and releases
 
 Dated versions (`YYYY.MM.DD`, then `.1`, `.2`). Follow `.claude/agents/release-manager.md`. Keep `version`
